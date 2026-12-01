@@ -8,6 +8,8 @@ import {
   reconcilePaymentsLkOrders,
 } from '@/lib/orderFulfillment';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   try {
     const auth = await verifyPermissions(req, ['orders_read', 'orders_manage'], 'any');

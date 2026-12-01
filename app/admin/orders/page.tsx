@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { toast } from 'react-hot-toast';
 import { IOrder, OrderStatus } from '@/types';
 import PermissionGate from '@/components/Admin/PermissionGate';
@@ -25,16 +25,53 @@ export default function AdminOrdersPage() {
   // Verification & Refresh States
   const [verifyingPaymentId, setVerifyingPaymentId] = useState<string | null>(null);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const mutatingRef = useRef(false);
+  mutatingRef.current = Boolean(updatingId || isApprovingPayment || isRejectingPayment || verifyingPaymentId);
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'payment_succeeded' | 'bank_pending' | 'cancel_requested' | 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled'>('all');
 
   useEffect(() => {
-    fetchOrders();
+    fetchOrders(false, false);
+
+    // Silent background polling every 15s while tab is visible so new orders show live
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible' && !mutatingRef.current) {
+        fetchOrders(false, true);
+      }
+    }, 15000);
+
+    const handleFocusOrNewOrder = () => {
+      if (document.visibilityState === 'visible' && !mutatingRef.current) {
+        fetchOrders(false, true);
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrNewOrder);
+    document.addEventListener('visibilitychange', handleFocusOrNewOrder);
+    window.addEventListener('winsor:new-order-detected', handleFocusOrNewOrder);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', handleFocusOrNewOrder);
+      document.removeEventListener('visibilitychange', handleFocusOrNewOrder);
+      window.removeEventListener('winsor:new-order-detected', handleFocusOrNewOrder);
+    };
   }, []);
 
-  const fetchOrders = async (isManualSync = false) => {
+  // Keep Sidebar "Orders" badge locked in 0ms sync with live pending count on this page
+  useEffect(() => {
+    if (loading) return;
+    const livePendingCount = orders.filter((o) => o.status === 'pending').length;
+    window.dispatchEvent(
+      new CustomEvent('winsor:admin-refresh-stats', {
+        detail: { pendingOrders: livePendingCount },
+      })
+    );
+  }, [orders, loading]);
+
+  const fetchOrders = async (isManualSync = false, isSilentPoll = false) => {
     try {
       if (isManualSync) setRefreshingOrders(true);
       const res = await fetch('/api/admin/orders', { credentials: 'include', cache: 'no-store' });
@@ -55,7 +92,9 @@ export default function AdminOrdersPage() {
       }
     } catch (error: any) {
       console.error('Error fetching orders:', error);
-      toast.error('Failed to load orders');
+      if (!isSilentPoll) {
+        toast.error('Failed to load orders');
+      }
     } finally {
       setLoading(false);
       setRefreshingOrders(false);

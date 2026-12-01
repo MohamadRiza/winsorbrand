@@ -10,7 +10,9 @@ import ContactMessage from '@/lib/models/ContactMessage';
 import Customer from '@/lib/models/Customer';
 import PendingApproval from '@/lib/models/PendingApproval';
 import { verifyAccessToken } from '@/lib/jwt';
-import { PLACED_ORDER_DB_FILTER } from '@/lib/orderFulfillment';
+import { PLACED_ORDER_DB_FILTER, reconcilePaymentsLkOrders } from '@/lib/orderFulfillment';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   // ✅ VERIFY AUTHENTICATION
@@ -28,6 +30,20 @@ export async function GET(req: NextRequest) {
 
   try {
     await connectDB();
+
+    // Reconcile any pending Payments.lk card checkouts first so newly paid orders
+    // immediately count in the Sidebar & Dashboard even before /admin/orders is opened
+    const pendingCardCandidates = await Order.find({
+      paymentMethod: 'card',
+      paymentStatus: 'pending',
+      paymentsLkCheckoutId: { $ne: null },
+    })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+    if (pendingCardCandidates.length > 0) {
+      await reconcilePaymentsLkOrders(pendingCardCandidates);
+    }
 
     // Load Inventory settings for dynamic thresholds
     let settings = await InventorySettings.findOne();

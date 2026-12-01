@@ -516,6 +516,24 @@ export default function Sidebar({
                   }}
                 >
                   <item.icon active={active} />
+                  {collapsed && badge !== undefined && badge > 0 && (
+                    <span style={{
+                      position: 'absolute',
+                      top: '3px',
+                      right: '3px',
+                      background: item.label === 'Approvals' ? '#dc2626' : '#8B6914',
+                      color: '#ffffff',
+                      fontSize: '9px',
+                      fontWeight: 700,
+                      padding: '1px 4px',
+                      borderRadius: '999px',
+                      minWidth: '15px',
+                      lineHeight: '13px',
+                      textAlign: 'center',
+                    }}>
+                      {badge > 99 ? '99+' : badge}
+                    </span>
+                  )}
                   {!collapsed && (
                     <>
                       <span style={{ flex: 1 }}>{item.label}</span>

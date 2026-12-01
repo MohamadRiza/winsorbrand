@@ -333,14 +333,14 @@ export async function finalizePaidOrderFromCheckout(params: {
     paymentFailureReason: null,
   };
 
-  // 1. Transition paymentStatus -> 'paid' and status 'pending' -> 'processing' atomically once
+  // 1. Transition paymentStatus -> 'paid' atomically once while keeping status 'pending'
+  //    so new online orders increment the Admin Pending Orders queue until staff dispatches them
   const transitionedOrder = await Order.findOneAndUpdate(
     { _id: order._id, paymentStatus: { $ne: 'paid' } },
     {
       $set: {
         paymentStatus: 'paid',
         ...verifiedMeta,
-        ...(order.status === 'pending' ? { status: 'processing' } : {}),
       },
     },
     { new: true }

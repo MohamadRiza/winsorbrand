@@ -27,6 +27,7 @@ export default function SidebarClientWrapper() {
   const hasLoggedOutRef = useRef(false);
   const hadActiveSessionRef = useRef(false);
   const roleRef = useRef<'admin' | 'staff' | undefined>(undefined);
+  const prevPendingOrdersRef = useRef<number | null>(null);
 
   const getLoginPath = useCallback((roleHint?: 'admin' | 'staff') => {
     const resolvedRole = roleHint || roleRef.current;
@@ -104,13 +105,48 @@ export default function SidebarClientWrapper() {
     setIsMobileDrawerOpen(false);
   }, [pathname]);
 
+  const fetchStatsOnly = useCallback(async () => {
+    try {
+      const statsRes = await fetch('/api/admin/dashboard/stats', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (statsRes.status === 401) {
+        await performAutoLogout(roleRef.current, hadActiveSessionRef.current);
+        return;
+      }
+      if (statsRes.ok) {
+        const statsData = await statsRes.json();
+        if (statsData.success) {
+          const nextStats = statsData.data?.stats || statsData.data || statsData;
+          const nextPending = typeof nextStats?.pendingOrders === 'number' ? nextStats.pendingOrders : 0;
+          if (
+            prevPendingOrdersRef.current !== null &&
+            nextPending > prevPendingOrdersRef.current
+          ) {
+            const diff = nextPending - prevPendingOrdersRef.current;
+            toast.success(
+              diff === 1 ? 'New order received!' : `${diff} new orders received!`,
+              { id: 'winsor-new-order-toast' }
+            );
+            window.dispatchEvent(new CustomEvent('winsor:new-order-detected'));
+          }
+          prevPendingOrdersRef.current = nextPending;
+          setStats(nextStats);
+        }
+      }
+    } catch {
+      // Ignore transient network errors during background stats poll
+    }
+  }, [performAutoLogout]);
+
   // Fetch admin profile & stats
   useEffect(() => {
     const fetchData = async () => {
       try {
         const [profileRes, statsRes] = await Promise.all([
-          fetch('/api/admin/me', { credentials: 'include' }),
-          fetch('/api/admin/dashboard/stats', { credentials: 'include' }),
+          fetch('/api/admin/me', { credentials: 'include', cache: 'no-store' }),
+          fetch('/api/admin/dashboard/stats', { credentials: 'include', cache: 'no-store' }),
         ]);
         
         // Handle 401 Unauthorized (session expired or logged out)
@@ -144,7 +180,11 @@ export default function SidebarClientWrapper() {
         if (statsRes.ok) {
           const statsData = await statsRes.json();
           if (statsData.success) {
-            setStats(statsData.data?.stats || statsData.data || statsData);
+            const nextStats = statsData.data?.stats || statsData.data || statsData;
+            if (typeof nextStats?.pendingOrders === 'number') {
+              prevPendingOrdersRef.current = nextStats.pendingOrders;
+            }
+            setStats(nextStats);
           }
         }
       } catch (err) {
@@ -157,10 +197,48 @@ export default function SidebarClientWrapper() {
     
     fetchData();
     
-    // Poll for stats updates every 60 seconds
-    const interval = setInterval(fetchData, 60000);
-    return () => clearInterval(interval);
-  }, [performAutoLogout]);
+    // Poll for live order/message stats every 15 seconds while tab is visible
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchStatsOnly();
+      }
+    }, 15000);
+
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        fetchStatsOnly();
+      }
+    };
+
+    const handleCustomStatsRefresh = (evt: Event) => {
+      const customEvt = evt as CustomEvent<{ pendingOrders?: number }>;
+      if (typeof customEvt.detail?.pendingOrders === 'number') {
+        const exactCount = customEvt.detail.pendingOrders;
+        prevPendingOrdersRef.current = exactCount;
+        setStats((prev: any) => ({ ...prev, pendingOrders: exactCount }));
+      } else {
+        fetchStatsOnly();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    window.addEventListener('winsor:admin-refresh-stats', handleCustomStatsRefresh);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+      window.removeEventListener('winsor:admin-refresh-stats', handleCustomStatsRefresh);
+    };
+  }, [performAutoLogout, fetchStatsOnly]);
+
+  // Refresh sidebar badge counts when navigating between admin routes
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      fetchStatsOnly();
+    }
+  }, [pathname, isLoading, isAuthenticated, fetchStatsOnly]);
 
   // Exact automatic logout timer when selected session duration elapses
   useEffect(() => {
