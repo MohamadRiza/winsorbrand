@@ -41,7 +41,10 @@ export default function AdminOrdersPage() {
       if (!res.ok) throw new Error('Failed to fetch orders');
       const data = await res.json();
       if (data.success) {
-        const fetched: IOrder[] = data.data || [];
+        const fetched: IOrder[] = (data.data || []).filter(
+          (o: IOrder) =>
+            !(o.paymentMethod === 'card' && (o.paymentStatus === 'pending' || o.paymentStatus === 'failed'))
+        );
         setOrders(fetched);
         setSelectedOrder((prev) =>
           prev?._id ? fetched.find((o) => o._id === prev._id) || prev : prev

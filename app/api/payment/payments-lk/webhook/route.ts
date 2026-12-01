@@ -10,6 +10,7 @@ import {
   verifyPaymentsLkWebhookSignature,
 } from '@/lib/paymentsLk';
 import {
+  deleteUnpaidCardOrderDraft,
   finalizePaidOrderFromCheckout,
   markPendingCardOrderFailed,
 } from '@/lib/orderFulfillment';
@@ -155,11 +156,16 @@ export async function POST(req: NextRequest) {
     if (checkoutId) {
       const order = await Order.findOne({ paymentsLkCheckoutId: checkoutId });
       if (order) {
-        await markPendingCardOrderFailed({
-          orderId: order._id.toString(),
-          reason: 'Checkout session expired.',
-        });
-        console.log(`[Payments.lk Webhook] Order ${order.orderRef} marked failed due to expired checkout.`);
+        const deleted = await deleteUnpaidCardOrderDraft(order._id.toString());
+        if (deleted) {
+          console.log(`[Payments.lk Webhook] Deleted expired unpaid card draft ${order.orderRef}.`);
+        } else {
+          await markPendingCardOrderFailed({
+            orderId: order._id.toString(),
+            reason: 'Checkout session expired.',
+          });
+          console.log(`[Payments.lk Webhook] Order ${order.orderRef} marked failed due to expired checkout.`);
+        }
       }
     }
   }

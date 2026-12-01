@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import { verifyPermissions } from '@/lib/authHelper';
-import { enrichOrdersForAdmin, reconcilePaymentsLkOrders } from '@/lib/orderFulfillment';
+import {
+  enrichOrdersForAdmin,
+  isPlacedOrder,
+  reconcilePaymentsLkOrders,
+} from '@/lib/orderFulfillment';
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,14 +17,16 @@ export async function GET(req: NextRequest) {
 
     await connectDB();
 
-    // Fetch all orders in the system, sorted by newest first
+    // Fetch all order records sorted newest first so recent unpaid card checkouts can be reconciled first
     const orders = await Order.find({}).sort({ createdAt: -1 }).lean();
 
-    // Reconcile pending or unverified Payments.lk card orders directly against Payments.lk API
+    // Reconcile pending/recent card sessions directly against Payments.lk API (promotes paid, purges expired unpaid drafts)
     const syncedById = await reconcilePaymentsLkOrders(orders);
-    const reconciledOrders = orders.map((o: any) => syncedById.get(String(o._id)) || o);
+    const placedOrders = orders
+      .map((o: any) => syncedById.get(String(o._id)) || o)
+      .filter(isPlacedOrder);
 
-    const enrichedOrders = await enrichOrdersForAdmin(reconciledOrders);
+    const enrichedOrders = await enrichOrdersForAdmin(placedOrders);
 
     return NextResponse.json({ success: true, data: enrichedOrders });
   } catch (error: any) {

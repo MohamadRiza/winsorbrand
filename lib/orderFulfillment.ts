@@ -403,6 +403,51 @@ export async function finalizePaidOrderFromCheckout(params: {
 }
 
 /**
+ * MongoDB query filter matching ONLY real placed orders:
+ * - All direct bank_transfer orders (pending receipt verification, paid, or rejected)
+ * - Online card orders ONLY once payment has been confirmed (`paymentStatus: 'paid'`)
+ * Excludes unpaid, cancelled, failed, or abandoned Payments.lk checkout sessions.
+ */
+export const PLACED_ORDER_DB_FILTER: Record<string, any> = {
+  $nor: [
+    {
+      paymentMethod: 'card',
+      paymentStatus: { $in: ['pending', 'failed'] },
+    },
+  ],
+};
+
+/**
+ * In-memory predicate matching `PLACED_ORDER_DB_FILTER`.
+ */
+export function isPlacedOrder(order: any): boolean {
+  if (!order || order._deletedUnpaidDraft) return false;
+  if (
+    order.paymentMethod === 'card' &&
+    (order.paymentStatus === 'pending' || order.paymentStatus === 'failed')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Safely delete an unpaid/expired/cancelled card checkout draft ONLY when
+ * neither payment, inventory, nor coupon was ever committed.
+ */
+export async function deleteUnpaidCardOrderDraft(orderId: string): Promise<boolean> {
+  await connectDB();
+  const res = await Order.deleteOne({
+    _id: orderId,
+    paymentMethod: 'card',
+    paymentStatus: { $in: ['pending', 'failed'] },
+    inventoryCommitted: false,
+    paidAt: null,
+  });
+  return (res.deletedCount ?? 0) > 0;
+}
+
+/**
  * Mark an unpaid pending card order as failed without ever overwriting already-paid orders
  * or touching inventory/coupons (since neither was committed on pending card initiation).
  */
@@ -415,7 +460,8 @@ export async function markPendingCardOrderFailed(params: {
     {
       _id: params.orderId,
       paymentMethod: 'card',
-      paymentStatus: 'pending',
+      paymentStatus: { $in: ['pending', 'failed'] },
+      paidAt: null,
     },
     {
       $set: {
@@ -487,7 +533,7 @@ export async function verifyAndSyncPaymentsLkOrder(orderDoc: any): Promise<{
         orderDoc._id,
         {
           $set: {
-            ...(orderDoc.paymentStatus === 'pending' && isFullRefund ? { paymentStatus: 'failed' } : {}),
+            paymentStatus: 'paid',
             paymentsLkPaymentId: checkout.payment.id,
             paymentsLkMode: checkout.mode,
             paymentsLkCardScheme: checkout.payment.card?.scheme || null,
@@ -496,6 +542,9 @@ export async function verifyAndSyncPaymentsLkOrder(orderDoc: any): Promise<{
             paymentsLkNetCents: typeof checkout.payment.netCents === 'number' ? checkout.payment.netCents : null,
             paymentsLkRefundedCents: check.refundedCents,
             paymentsLkVerifiedAt: new Date(),
+            ...(checkout.payment.succeededAt && !orderDoc.paidAt
+              ? { paidAt: new Date(checkout.payment.succeededAt) }
+              : {}),
             paymentFailureReason: isFullRefund
               ? 'Payment was refunded in full on Payments.lk.'
               : 'Payment was partially refunded on Payments.lk.',
@@ -566,6 +615,22 @@ export async function verifyAndSyncPaymentsLkOrder(orderDoc: any): Promise<{
     };
   }
 
+  if (checkout.status === 'expired') {
+    const reason =
+      checkout.payment?.failure?.reason ||
+      checkout.payment?.failureMessage ||
+      'Checkout session expired before payment was completed.';
+    const deleted = await deleteUnpaidCardOrderDraft(String(orderDoc._id));
+    if (deleted) {
+      return {
+        confirmed: false,
+        gatewayStatus: 'expired',
+        message: reason,
+        order: { ...orderDoc, paymentStatus: 'failed', _deletedUnpaidDraft: true },
+      };
+    }
+  }
+
   if (payStatus === 'failed' || payStatus === 'canceled' || checkout.status === 'expired') {
     const reason =
       checkout.payment?.failure?.reason ||
@@ -596,17 +661,23 @@ export async function verifyAndSyncPaymentsLkOrder(orderDoc: any): Promise<{
 /**
  * Reconcile pending or unverified Payments.lk card orders against Payments.lk API
  * in bounded concurrent batches so admin order tables reflect 100%-confirmed payments
- * even if the customer closed the gateway tab before returning to /checkout/result.
+ * even if the customer closed the gateway tab before returning to /checkout/result,
+ * while purging expired unpaid checkout drafts.
  */
 export async function reconcilePaymentsLkOrders(orders: any[]): Promise<Map<string, any>> {
   const updatedById = new Map<string, any>();
-  const candidates = orders.filter(
-    (o) =>
-      o?.paymentMethod === 'card' &&
-      Boolean(o?.paymentsLkCheckoutId) &&
-      (o?.paymentStatus === 'pending' ||
-        (o?.paymentStatus === 'paid' && !isOrderPaymentsLkConfirmed(o)))
-  );
+  const recentCutoffMs = Date.now() - 48 * 60 * 60 * 1000;
+
+  const candidates = orders.filter((o) => {
+    if (o?.paymentMethod !== 'card' || !o?.paymentsLkCheckoutId) return false;
+    if (o.paymentStatus === 'pending') return true;
+    if (o.paymentStatus === 'paid' && !isOrderPaymentsLkConfirmed(o)) return true;
+    if (o.paymentStatus === 'failed' && !o.paidAt) {
+      const createdMs = o.createdAt ? new Date(o.createdAt).getTime() : 0;
+      return createdMs >= recentCutoffMs;
+    }
+    return false;
+  });
 
   const BATCH_SIZE = 5;
   for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
@@ -618,7 +689,24 @@ export async function reconcilePaymentsLkOrders(orders: any[]): Promise<Map<stri
           if (result.order?._id) {
             updatedById.set(String(result.order._id), result.order);
           }
-        } catch (err) {
+        } catch (err: any) {
+          // Clean up orphaned unpaid test/live-mismatch drafts that return 404 on Payments.lk
+          if (
+            err?.status === 404 &&
+            orderDoc.paymentStatus !== 'paid' &&
+            orderDoc.inventoryCommitted === false &&
+            !orderDoc.paidAt
+          ) {
+            const deleted = await deleteUnpaidCardOrderDraft(String(orderDoc._id)).catch(() => false);
+            if (deleted) {
+              updatedById.set(String(orderDoc._id), {
+                ...orderDoc,
+                paymentStatus: 'failed',
+                _deletedUnpaidDraft: true,
+              });
+              return;
+            }
+          }
           console.warn(
             `[OrderReconcile] Live gateway check skipped for ${orderDoc.orderRef}:`,
             (err as Error)?.message || err

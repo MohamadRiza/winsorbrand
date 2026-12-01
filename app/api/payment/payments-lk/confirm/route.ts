@@ -8,6 +8,7 @@ import {
   verifyCheckoutResultToken,
 } from '@/lib/paymentsLk';
 import {
+  deleteUnpaidCardOrderDraft,
   finalizePaidOrderFromCheckout,
   markPendingCardOrderFailed,
 } from '@/lib/orderFulfillment';
@@ -107,10 +108,20 @@ export async function POST(req: NextRequest) {
 
     const order = await Order.findOne({ orderRef });
     if (!order) {
-      return NextResponse.json(
-        { success: false, error: 'Order not found.' },
-        { status: 404 }
-      );
+      return NextResponse.json({
+        success: true,
+        data: {
+          state: canceled ? 'canceled' : 'expired',
+          reason: canceled
+            ? 'Payment was cancelled before completion.'
+            : 'The checkout session expired before payment was completed.',
+          canRetry: false,
+          retryUrl: null,
+          returnPath: tokenPayload.returnPath,
+          orderRef,
+          checkoutSource: tokenPayload.source,
+        },
+      });
     }
 
     if (order.paymentMethod !== 'card' || !order.paymentsLkCheckoutId) {
@@ -168,10 +179,14 @@ export async function POST(req: NextRequest) {
           ? 'The checkout session expired before payment was completed.'
           : 'Payment was cancelled before completion.');
 
-      await markPendingCardOrderFailed({
-        orderId: order._id.toString(),
-        reason,
-      });
+      if (checkout.status === 'expired') {
+        await deleteUnpaidCardOrderDraft(order._id.toString());
+      } else {
+        await markPendingCardOrderFailed({
+          orderId: order._id.toString(),
+          reason,
+        });
+      }
 
       return NextResponse.json({
         success: true,

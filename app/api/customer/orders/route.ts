@@ -8,7 +8,9 @@ import Customer from '@/lib/models/Customer';
 import { validateAndConsumeCouponForOrder } from '@/lib/couponHelper';
 import {
   decrementStockForOrderItems,
+  isPlacedOrder,
   OrderValidationError,
+  reconcilePaymentsLkOrders,
   resolveOrderItemsFromDb,
 } from '@/lib/orderFulfillment';
 
@@ -52,7 +54,11 @@ export async function GET(req: NextRequest) {
       ? filterConditions[0]
       : { $or: filterConditions };
 
-    const orders = await Order.find(query).sort({ createdAt: -1 }).lean();
+    const rawOrders = await Order.find(query).sort({ createdAt: -1 }).lean();
+    const syncedById = await reconcilePaymentsLkOrders(rawOrders);
+    const orders = rawOrders
+      .map((o: any) => syncedById.get(String(o._id)) || o)
+      .filter(isPlacedOrder);
 
     const productIds = Array.from(new Set(orders.flatMap((o: any) => (o.items || []).map((i: any) => i.productId)).filter(Boolean)));
     const products = productIds.length > 0

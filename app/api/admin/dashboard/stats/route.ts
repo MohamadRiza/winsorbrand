@@ -10,6 +10,7 @@ import ContactMessage from '@/lib/models/ContactMessage';
 import Customer from '@/lib/models/Customer';
 import PendingApproval from '@/lib/models/PendingApproval';
 import { verifyAccessToken } from '@/lib/jwt';
+import { PLACED_ORDER_DB_FILTER } from '@/lib/orderFulfillment';
 
 export async function GET(req: NextRequest) {
   // ✅ VERIFY AUTHENTICATION
@@ -67,7 +68,7 @@ export async function GET(req: NextRequest) {
       }),
       Vacancy.countDocuments({ status: 'active' }),
       JobApplication.countDocuments({ status: 'pending' }),
-      Order.countDocuments({ status: 'pending' }),
+      Order.countDocuments({ status: 'pending', ...PLACED_ORDER_DB_FILTER }),
       ContactMessage.countDocuments({ read: false }),
       Customer.countDocuments({ createdAt: { $gte: last24h } }),
       Product.exists({
@@ -83,7 +84,7 @@ export async function GET(req: NextRequest) {
 
     // Fetch recent items for live activities feed
     const [recentOrders, recentMessages, recentApplications, recentProducts] = await Promise.all([
-      Order.find().sort({ createdAt: -1 }).limit(5).lean(),
+      Order.find(PLACED_ORDER_DB_FILTER).sort({ createdAt: -1 }).limit(5).lean(),
       ContactMessage.find().sort({ createdAt: -1 }).limit(5).lean(),
       JobApplication.find().sort({ createdAt: -1 }).limit(5).populate('vacancyId', 'title').lean(),
       Product.find().sort({ updatedAt: -1 }).limit(5).lean(),
@@ -152,9 +153,10 @@ export async function GET(req: NextRequest) {
     activitiesList.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
     const topActivities = activitiesList.slice(0, 8);
 
-    // Calculate revenue & orders distribution
-    const allOrders = await Order.find().sort({ createdAt: 1 }).lean();
+    // Calculate revenue & orders distribution (excluding unpaid/cancelled card checkout drafts)
+    const allOrders = await Order.find(PLACED_ORDER_DB_FILTER).sort({ createdAt: 1 }).lean();
     const totalRevenue = allOrders.reduce((sum, order) => {
+      if (order.status === 'cancelled') return sum;
       const val = order.finalTotal !== null && order.finalTotal !== undefined ? order.finalTotal : order.subtotal;
       return sum + (val || 0);
     }, 0);
@@ -173,6 +175,7 @@ export async function GET(req: NextRequest) {
     }
 
     for (const order of allOrders) {
+      if (order.status === 'cancelled') continue;
       const orderDate = new Date(order.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       const amount = order.finalTotal !== null && order.finalTotal !== undefined ? order.finalTotal : order.subtotal;
       const match = salesOverview.find(s => s.date === orderDate);
@@ -184,6 +187,7 @@ export async function GET(req: NextRequest) {
     // Calculate top selling products
     const productSalesMap = new Map<string, { title: string; thumbnail: string; sales: number }>();
     for (const order of allOrders) {
+      if (order.status === 'cancelled') continue;
       if (order.items) {
         for (const item of order.items) {
           const current = productSalesMap.get(item.productId) || {

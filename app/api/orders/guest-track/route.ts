@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import Customer from '@/lib/models/Customer';
 import Product from '@/lib/models/Product';
+import { isPlacedOrder, verifyAndSyncPaymentsLkOrder } from '@/lib/orderFulfillment';
 
 export async function GET(req: NextRequest) {
   try {
@@ -30,11 +31,20 @@ export async function GET(req: NextRequest) {
     const orderRefRegex = new RegExp(`^${rawRef.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}$`, 'i');
 
     // Find order in DB (matches both guest & registered user orders)
-    const order = await Order.findOne({
+    let order: any = await Order.findOne({
       orderRef: orderRefRegex,
     });
 
-    if (!order) {
+    if (order && !isPlacedOrder(order)) {
+      try {
+        const synced = await verifyAndSyncPaymentsLkOrder(order.toObject ? order.toObject() : order);
+        order = synced.order;
+      } catch {
+        // ignore transient gateway error; fall through to placed-order check
+      }
+    }
+
+    if (!order || !isPlacedOrder(order)) {
       return NextResponse.json(
         { success: false, error: 'Order reference not found. Please double-check your reference code.' },
         { status: 404 }
