@@ -4,6 +4,10 @@ import { useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import toast from 'react-hot-toast';
+import {
+  getMsUntilNextSnowfallTransition,
+  isDecemberSnowfallActive,
+} from '@/lib/seasonalEffects';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -130,12 +134,27 @@ export default function AIAssistant() {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [currentUtterance, setCurrentUtterance] = useState<SpeechSynthesisUtterance | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isDecemberFestive, setIsDecemberFestive] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  // Sync Santa hat visibility with exact December snowfall schedule (Dec 1 12:01 AM -> Dec 31 11:59:59 PM)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const syncSeasonal = () => {
+      const now = new Date();
+      setIsDecemberFestive(isDecemberSnowfallActive(now));
+      timer = setTimeout(syncSeasonal, getMsUntilNextSnowfallTransition(now));
+    };
+    syncSeasonal();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   // Auto-scroll to bottom of messages
   useEffect(() => {
@@ -420,6 +439,30 @@ export default function AIAssistant() {
         }
         .ai-widget-trigger.open svg {
           transform: rotate(90deg) scale(0.9);
+        }
+
+        /* ── DECEMBER SANTA HAT OVERLAY (SYNCHRONIZED WITH SNOWFALL WINDOW) ── */
+        .ai-santa-hat {
+          position: absolute;
+          top: -44%;
+          left: -23%;
+          width: 126%;
+          max-width: none !important;
+          height: auto;
+          pointer-events: none;
+          user-select: none;
+          -webkit-user-drag: none;
+          z-index: 4;
+          transform: rotate(-2deg);
+          transform-origin: 60% 65%;
+          filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.36));
+          transition: transform 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+        }
+        .ai-widget-trigger:hover .ai-santa-hat {
+          transform: rotate(-6deg) translateY(-1px) scale(1.03);
+        }
+        .ai-widget-trigger.menu-active .ai-santa-hat {
+          transform: rotate(-1deg) scale(0.96);
         }
 
         /* ── LUXURY PING RADAR ANIMATION ── */
@@ -1037,16 +1080,17 @@ export default function AIAssistant() {
           <>
             <span className="ai-trigger-ping" />
             <span className="ai-trigger-ping-subtle" />
-            {/* Crisp Anti-Aliased Vector Online Dot */}
+            {/* Crisp Anti-Aliased Vector Online Dot (shifts cleanly to bottom-right while Santa hat is worn in December) */}
             <svg
               width="12"
               height="12"
               viewBox="0 0 12 12"
               style={{
                 position: 'absolute',
-                top: '3px',
-                right: '3px',
-                zIndex: 3,
+                ...(isDecemberFestive
+                  ? { bottom: '1px', right: '1px' }
+                  : { top: '3px', right: '3px' }),
+                zIndex: 5,
                 pointerEvents: 'none',
                 filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.5))',
               }}
@@ -1054,6 +1098,17 @@ export default function AIAssistant() {
               <circle cx="6" cy="6" r="4.5" fill="#10b981" stroke="#1a1209" strokeWidth="1.5" />
             </svg>
           </>
+        )}
+
+        {/* Festive Crimson Santa Hat — active Dec 1st 12:01 AM through Dec 31st 11:59:59 PM */}
+        {isDecemberFestive && (
+          <img
+            src="/santa_hat.png"
+            alt=""
+            aria-hidden="true"
+            data-testid="winsi-santa-hat"
+            className="ai-santa-hat"
+          />
         )}
 
         {isMenuOpen ? (
@@ -1066,6 +1121,7 @@ export default function AIAssistant() {
               width: '28px',
               height: '24px',
               objectFit: 'contain',
+              marginTop: isDecemberFestive ? '4px' : '0px',
               filter: 'brightness(0) invert(1) drop-shadow(0 2px 4px rgba(0,0,0,0.3))',
               transition: 'transform 0.3s ease'
             }}
