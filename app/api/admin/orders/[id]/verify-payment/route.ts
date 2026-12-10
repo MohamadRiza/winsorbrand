@@ -3,8 +3,10 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import { verifyPermissions } from '@/lib/authHelper';
 import { PaymentsLkApiError } from '@/lib/paymentsLk';
+import { KokoApiError } from '@/lib/koko';
 import {
   enrichOrdersForAdmin,
+  verifyAndSyncKokoOrder,
   verifyAndSyncPaymentsLkOrder,
 } from '@/lib/orderFulfillment';
 
@@ -43,14 +45,17 @@ export async function POST(
       );
     }
 
-    if (order.paymentMethod !== 'card') {
+    if (order.paymentMethod !== 'card' && order.paymentMethod !== 'koko') {
       return NextResponse.json(
-        { success: false, error: 'Gateway verification only applies to online card orders.' },
+        { success: false, error: 'Gateway verification only applies to online gateway orders (Payments.lk or Koko).' },
         { status: 400 }
       );
     }
 
-    const verification = await verifyAndSyncPaymentsLkOrder(order);
+    const verification =
+      order.paymentMethod === 'koko'
+        ? await verifyAndSyncKokoOrder(order)
+        : await verifyAndSyncPaymentsLkOrder(order);
     const [enriched] = await enrichOrdersForAdmin([verification.order]);
 
     return NextResponse.json({
@@ -70,6 +75,13 @@ export async function POST(
       });
       return NextResponse.json(
         { success: false, error: error.message || 'Unable to verify payment with Payments.lk.' },
+        { status: error.status >= 400 && error.status < 500 ? error.status : 502 }
+      );
+    }
+
+    if (error instanceof KokoApiError) {
+      return NextResponse.json(
+        { success: false, error: error.message || 'Unable to verify payment with Koko.' },
         { status: error.status >= 400 && error.status < 500 ? error.status : 502 }
       );
     }

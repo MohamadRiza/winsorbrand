@@ -4,7 +4,11 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import Customer from '@/lib/models/Customer';
 import Product from '@/lib/models/Product';
-import { isPlacedOrder, verifyAndSyncPaymentsLkOrder } from '@/lib/orderFulfillment';
+import {
+  isPlacedOrder,
+  verifyAndSyncKokoOrder,
+  verifyAndSyncPaymentsLkOrder,
+} from '@/lib/orderFulfillment';
 
 export async function GET(req: NextRequest) {
   try {
@@ -37,7 +41,11 @@ export async function GET(req: NextRequest) {
 
     if (order && !isPlacedOrder(order)) {
       try {
-        const synced = await verifyAndSyncPaymentsLkOrder(order.toObject ? order.toObject() : order);
+        const plain = order.toObject ? order.toObject() : order;
+        const synced =
+          plain.paymentMethod === 'koko'
+            ? await verifyAndSyncKokoOrder(plain)
+            : await verifyAndSyncPaymentsLkOrder(plain);
         order = synced.order;
       } catch {
         // ignore transient gateway error; fall through to placed-order check

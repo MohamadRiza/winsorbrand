@@ -74,20 +74,21 @@ export default function AdminOrdersPage() {
   const fetchOrders = async (isManualSync = false, isSilentPoll = false) => {
     try {
       if (isManualSync) setRefreshingOrders(true);
-      const res = await fetch('/api/admin/orders', { credentials: 'include', cache: 'no-store' });
+      const endpoint = isManualSync ? '/api/admin/orders?sync=1' : '/api/admin/orders';
+      const res = await fetch(endpoint, { credentials: 'include', cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to fetch orders');
       const data = await res.json();
       if (data.success) {
         const fetched: IOrder[] = (data.data || []).filter(
           (o: IOrder) =>
-            !(o.paymentMethod === 'card' && (o.paymentStatus === 'pending' || o.paymentStatus === 'failed'))
+            !((o.paymentMethod === 'card' || o.paymentMethod === 'koko') && (o.paymentStatus === 'pending' || o.paymentStatus === 'failed'))
         );
         setOrders(fetched);
         setSelectedOrder((prev) =>
           prev?._id ? fetched.find((o) => o._id === prev._id) || prev : prev
         );
         if (isManualSync) {
-          toast.success('Orders synchronized with Payments.lk');
+          toast.success('Orders synchronized with payment gateways');
         }
       }
     } catch (error: any) {
@@ -101,9 +102,15 @@ export default function AdminOrdersPage() {
     }
   };
 
-  // Strictly true ONLY when Payments.lk confirmed money received (no full/partial refund)
+  // Strictly true ONLY when Payments.lk or Koko confirmed money received (no full/partial refund)
   const isGatewayPaymentSucceeded = (order: IOrder): boolean => {
     if (order.paymentMethod === 'bank_transfer') return false;
+    if (order.paymentMethod === 'koko') {
+      if (order.paymentProvider && order.paymentProvider !== 'koko') return false;
+      if (order.paymentStatus !== 'paid') return false;
+      if (order.gatewayConfirmed !== true) return false;
+      return Boolean(order.kokoOrderId && order.kokoTrnId && order.paidAt);
+    }
     if (order.paymentProvider && order.paymentProvider !== 'payments_lk') return false;
     if (order.paymentStatus !== 'paid') return false;
     if (order.gatewayConfirmed !== true) return false;
@@ -376,6 +383,8 @@ export default function AdminOrdersPage() {
       discountAmount: order.couponDiscountAmount || undefined,
       paymentMethod: isBank
         ? 'Direct Bank Transfer'
+        : order.paymentMethod === 'koko'
+        ? 'Koko Buy Now Pay Later'
         : 'Payments.lk Gateway',
       paymentStatus: isPaid ? 'paid' : 'pending',
     });
@@ -768,6 +777,11 @@ export default function AdminOrdersPage() {
                             </svg>
                             Bank Transfer
                           </span>
+                        ) : order.paymentMethod === 'koko' ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                            <span className="px-1 py-0.2 rounded text-[8px] font-extrabold bg-violet-700 text-white tracking-wider">KOKO</span>
+                            Koko BNPL
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
                             <svg className="w-3 h-3 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -815,14 +829,14 @@ export default function AdminOrdersPage() {
                                       {[order.paymentsLkCardScheme, order.paymentsLkCardLast4 ? `•••• ${order.paymentsLkCardLast4}` : ''].filter(Boolean).join(' ')}
                                     </span>
                                   )}
-                                  {order.paymentsLkMode === 'test' && (
+                                  {(order.paymentsLkMode === 'test' || order.kokoMode === 'qa') && (
                                     <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[9px] font-bold uppercase tracking-wider text-amber-800">
                                       Sandbox
                                     </span>
                                   )}
                                 </div>
                               )}
-                              {!gwDisplay.confirmed && order.paymentsLkCheckoutId && (
+                              {!gwDisplay.confirmed && (order.paymentsLkCheckoutId || order.kokoOrderId) && (
                                 <button
                                   type="button"
                                   disabled={verifyingPaymentId === order._id}
@@ -831,7 +845,7 @@ export default function AdminOrdersPage() {
                                     handleVerifyGatewayPayment(order);
                                   }}
                                   className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-[#faf7f0] text-[#8B6914] border border-[#8B6914]/30 rounded-md text-[10px] font-semibold transition cursor-pointer disabled:opacity-50"
-                                  title="Check live payment confirmation directly from Payments.lk"
+                                  title="Check live payment confirmation directly from payment gateway"
                                 >
                                   <svg className={`w-2.5 h-2.5 ${verifyingPaymentId === order._id ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -1289,6 +1303,11 @@ export default function AdminOrdersPage() {
                           </svg>
                           Bank Transfer
                         </span>
+                      ) : selectedOrder.paymentMethod === 'koko' ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-violet-700 text-white tracking-wider">KOKO</span>
+                          Koko: Buy Now Pay Later
+                        </span>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-sky-50 text-sky-700 border border-sky-200">
                           <svg className="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1350,14 +1369,16 @@ export default function AdminOrdersPage() {
                                   <p className="text-xs font-bold text-emerald-950">
                                     100% Gateway Confirmed — Payment Succeeded
                                   </p>
-                                  {selectedOrder.paymentsLkMode === 'test' && (
+                                  {(selectedOrder.paymentsLkMode === 'test' || selectedOrder.kokoMode === 'qa') && (
                                     <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[9px] font-bold uppercase tracking-wider text-amber-900">
                                       Sandbox
                                     </span>
                                   )}
                                 </div>
                                 <p className="text-[11px] text-emerald-800">
-                                  Funds received and verified directly via Payments.lk API.
+                                  {selectedOrder.paymentMethod === 'koko'
+                                    ? 'Verified via Koko BNPL RSA-SHA256 signature / orderView API.'
+                                    : 'Funds received and verified directly via Payments.lk API.'}
                                 </p>
                               </div>
                             </div>
@@ -1440,7 +1461,35 @@ export default function AdminOrdersPage() {
                             </div>
                           )}
 
-                          {selectedOrder.paymentsLkCheckoutId && (
+                          {selectedOrder.kokoTrnId && (
+                            <div className="flex justify-between items-center border-b border-[#1a1209]/5 pb-2 gap-3">
+                              <span className="text-[#1a1209]/60 font-medium">Koko Transaction ID</span>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(selectedOrder.kokoTrnId!, 'Koko Transaction ID')}
+                                className="font-mono text-[#1a1209] font-semibold text-[11px] bg-white px-2 py-1 rounded border border-[#1a1209]/10 break-all text-right hover:border-[#8B6914]/50 transition cursor-pointer"
+                                title="Click to copy Koko Transaction ID"
+                              >
+                                {selectedOrder.kokoTrnId}
+                              </button>
+                            </div>
+                          )}
+
+                          {selectedOrder.kokoOrderId && (
+                            <div className="flex justify-between items-center border-b border-[#1a1209]/5 pb-2 gap-3">
+                              <span className="text-[#1a1209]/60 font-medium">Koko Order ID</span>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(selectedOrder.kokoOrderId!, 'Koko Order ID')}
+                                className="font-mono text-[#1a1209] font-semibold text-[11px] bg-white px-2 py-1 rounded border border-[#1a1209]/10 break-all text-right hover:border-[#8B6914]/50 transition cursor-pointer"
+                                title="Click to copy Koko Order ID"
+                              >
+                                {selectedOrder.kokoOrderId}
+                              </button>
+                            </div>
+                          )}
+
+                          {(selectedOrder.paymentsLkCheckoutId || selectedOrder.kokoOrderId) && (
                             <button
                               type="button"
                               disabled={verifyingPaymentId === selectedOrder._id}
@@ -1451,10 +1500,10 @@ export default function AdminOrdersPage() {
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                               </svg>
                               {verifyingPaymentId === selectedOrder._id
-                                ? 'Checking Payments.lk Live Status...'
+                                ? `Checking ${selectedOrder.paymentMethod === 'koko' ? 'Koko' : 'Payments.lk'} Live Status...`
                                 : confirmed
                                 ? 'Re-Verify Gateway Settlement'
-                                : 'Verify Live with Payments.lk'}
+                                : `Verify Live with ${selectedOrder.paymentMethod === 'koko' ? 'Koko' : 'Payments.lk'}`}
                             </button>
                           )}
                         </div>

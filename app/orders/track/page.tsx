@@ -216,6 +216,8 @@ function OrderTrackingContent() {
       finalTotal: order.finalTotal ?? order.subtotal,
       paymentMethod: isBank
         ? 'Direct Bank Transfer'
+        : order.paymentMethod === 'koko'
+        ? 'Koko Buy Now Pay Later'
         : 'Payments.lk Card Payment',
       paymentStatus: isPaid ? 'paid' : 'pending',
     });

@@ -3,6 +3,11 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import WinsorLoader from '@/components/WinsorLoader';
+import {
+  clearAdminMeCache,
+  fetchAdminMeCached,
+  getCachedAdminMeSync,
+} from '@/lib/adminSessionClient';
 
 interface PermissionGateProps {
   children: ReactNode;
@@ -16,8 +21,43 @@ interface ProfileData {
   username: string;
   role: 'admin' | 'staff';
   permissions: string[];
-  isTemporary: boolean;
-  expiresAt?: string;
+  isTemporary?: boolean;
+  expiresAt?: string | null;
+}
+
+function evaluatePermissionAccess(
+  data: ProfileData,
+  allowedRoles?: ('admin' | 'staff')[],
+  permission?: string,
+  permissions?: string[],
+  mode: 'all' | 'any' = 'all'
+): { authorized: boolean; expired: boolean } {
+  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(data.role)) {
+    return { authorized: false, expired: false };
+  }
+
+  if (data.role === 'admin') {
+    return { authorized: true, expired: false };
+  }
+
+  if (data.role === 'staff') {
+    if (data.isTemporary && data.expiresAt && new Date(data.expiresAt) < new Date()) {
+      return { authorized: false, expired: true };
+    }
+    let isPermitted = true;
+    if (permission) {
+      isPermitted = data.permissions.includes(permission);
+    }
+    if (permissions && permissions.length > 0) {
+      isPermitted =
+        mode === 'any'
+          ? permissions.some((p: string) => data.permissions.includes(p))
+          : permissions.every((p: string) => data.permissions.includes(p));
+    }
+    return { authorized: isPermitted, expired: false };
+  }
+
+  return { authorized: false, expired: false };
 }
 
 export default function PermissionGate({
@@ -27,39 +67,64 @@ export default function PermissionGate({
   permissions,
   mode = 'all',
 }: PermissionGateProps) {
-  const [loading, setLoading] = useState(true);
-  const [authorized, setAuthorized] = useState(false);
-  const [expired, setExpired] = useState(false);
-  const [profile, setProfile] = useState<ProfileData | null>(null);
-  
+  const initialCached = getCachedAdminMeSync();
+  const initialEval =
+    initialCached?.status === 200 && initialCached.data?.success
+      ? evaluatePermissionAccess(
+          initialCached.data as ProfileData,
+          allowedRoles,
+          permission,
+          permissions,
+          mode
+        )
+      : null;
+
+  const [loading, setLoading] = useState(!initialEval);
+  const [authorized, setAuthorized] = useState(initialEval ? initialEval.authorized : false);
+  const [expired, setExpired] = useState(initialEval ? initialEval.expired : false);
+  const [profile, setProfile] = useState<ProfileData | null>(
+    initialEval && initialCached?.data ? (initialCached.data as ProfileData) : null
+  );
+
   const router = useRouter();
   const pathname = usePathname();
 
+  // Stabilize inline array props (`permissions={['a','b']}`, `allowedRoles={['admin']}`)
+  // so re-renders on pages like /admin/orders never re-trigger `/api/admin/me`!
+  const permissionsKey = permissions ? permissions.join('|') : '';
+  const rolesKey = allowedRoles ? allowedRoles.join('|') : '';
+
   useEffect(() => {
+    let cancelled = false;
+    const roleList = rolesKey ? (rolesKey.split('|') as ('admin' | 'staff')[]) : undefined;
+    const permList = permissionsKey ? permissionsKey.split('|') : undefined;
+
     const checkAuth = async () => {
       try {
-        const res = await fetch('/api/admin/me', { credentials: 'include' });
-        
-        if (res.status === 401) {
-          // Read winsor_user_type cookie from client document
+        const result = await fetchAdminMeCached();
+        if (cancelled) return;
+
+        if (result.status === 401) {
+          clearAdminMeCache();
           const cookies = typeof document !== 'undefined' ? document.cookie.split('; ') : [];
           const userTypeCookie = cookies.find(row => row.startsWith('winsor_user_type='));
           const userType = userTypeCookie ? userTypeCookie.split('=')[1] : null;
           const loginPath = userType === 'staff' ? '/staff/login' : '/admin/login';
-          
+
           router.push(`${loginPath}?redirect=${encodeURIComponent(pathname)}`);
           return;
         }
 
-        const data = await res.json();
+        const data = result.data;
 
-        if (res.status === 403 && data.expired) {
+        if (result.status === 403 && data?.expired) {
           setExpired(true);
           setLoading(false);
           return;
         }
 
-        if (!res.ok || !data.success) {
+        if (result.status !== 200 || !data?.success) {
+          clearAdminMeCache();
           const cookies = typeof document !== 'undefined' ? document.cookie.split('; ') : [];
           const userTypeCookie = cookies.find(row => row.startsWith('winsor_user_type='));
           const userType = userTypeCookie ? userTypeCookie.split('=')[1] : null;
@@ -69,52 +134,33 @@ export default function PermissionGate({
           return;
         }
 
-        setProfile(data);
-
-        // Role check first if specified
-        if (allowedRoles && allowedRoles.length > 0) {
-          if (!allowedRoles.includes(data.role)) {
-            setAuthorized(false);
-            setLoading(false);
-            return;
-          }
-        }
-
-        // Authorization Logic
-        if (data.role === 'admin') {
-          setAuthorized(true);
-        } else if (data.role === 'staff') {
-          // If temporary staff, check client-side expiry just in case
-          if (data.isTemporary && data.expiresAt && new Date(data.expiresAt) < new Date()) {
-            setExpired(true);
-            setAuthorized(false);
-          } else {
-            // Check permissions
-            let isPermitted = true;
-            
-            if (permission) {
-              isPermitted = data.permissions.includes(permission);
-            }
-            
-            if (permissions && permissions.length > 0) {
-              isPermitted = mode === 'any'
-                ? permissions.some((p: string) => data.permissions.includes(p))
-                : permissions.every((p: string) => data.permissions.includes(p));
-            }
-            
-            setAuthorized(isPermitted);
-          }
-        }
+        setProfile(data as ProfileData);
+        const evalRes = evaluatePermissionAccess(
+          data as ProfileData,
+          roleList,
+          permission,
+          permList,
+          mode
+        );
+        setExpired(evalRes.expired);
+        setAuthorized(evalRes.authorized);
       } catch (err) {
-        console.error('Permission Gate auth check failed:', err);
-        router.push('/admin/login');
+        if (!cancelled) {
+          console.error('Permission Gate auth check failed:', err);
+          router.push('/admin/login');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
     checkAuth();
-  }, [permission, permissions, mode, pathname, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [permission, permissionsKey, rolesKey, mode, pathname, router]);
 
   // 1. Loading State (Signature Winsor Butterfly Crest Loader)
   if (loading) {
@@ -124,11 +170,11 @@ export default function PermissionGate({
   // 2. Account Expired State (Temporary Staff expiration)
   if (expired) {
     return (
-      <div 
-        style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center', 
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
           minHeight: '80vh',
           padding: '24px',
           fontFamily: "'Jost', sans-serif"
@@ -206,11 +252,11 @@ export default function PermissionGate({
   // 3. Unauthorized State (Premium Access Denied UI)
   if (!authorized) {
     return (
-      <div 
-        style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center', 
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
           minHeight: '80vh',
           padding: '24px',
           fontFamily: "'Jost', sans-serif"

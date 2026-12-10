@@ -6,6 +6,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { toast } from 'react-hot-toast';
 import Sidebar from './Sidebar';
 import { getUpcomingOccasions, SpecialOccasion } from '@/lib/occasionHelper';
+import { clearAdminMeCache, fetchAdminMeCached } from '@/lib/adminSessionClient';
 
 export default function SidebarClientWrapper() {
   const [adminData, setAdminData] = useState<{ name?: string; role?: 'admin' | 'staff'; permissions?: string[] }>({});
@@ -18,7 +19,6 @@ export default function SidebarClientWrapper() {
     alertNotificationsEnabled: false,
     hasLowStockOrOutOfStock: false,
   });
-  const [SidebarComp, setSidebarComp] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(true);
   const router = useRouter();
@@ -28,6 +28,7 @@ export default function SidebarClientWrapper() {
   const hadActiveSessionRef = useRef(false);
   const roleRef = useRef<'admin' | 'staff' | undefined>(undefined);
   const prevPendingOrdersRef = useRef<number | null>(null);
+  const lastFetchedPathRef = useRef<string | null>(null);
 
   const getLoginPath = useCallback((roleHint?: 'admin' | 'staff') => {
     const resolvedRole = roleHint || roleRef.current;
@@ -56,6 +57,7 @@ export default function SidebarClientWrapper() {
         : loginBase;
 
     try {
+      clearAdminMeCache();
       await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
     } catch {
       // Ignore network errors while clearing session cookies
@@ -81,11 +83,6 @@ export default function SidebarClientWrapper() {
   // Stock Alert state
   const [showInventoryAlert, setShowInventoryAlert] = useState(false);
 
-  // Dynamically import Sidebar
-  useEffect(() => {
-    import('./Sidebar').then(mod => setSidebarComp(() => mod.default));
-  }, []);
-
   // Manage CSS variables for main layout responsiveness
   useEffect(() => {
     const handleResize = () => {
@@ -107,7 +104,7 @@ export default function SidebarClientWrapper() {
 
   const fetchStatsOnly = useCallback(async () => {
     try {
-      const statsRes = await fetch('/api/admin/dashboard/stats', {
+      const statsRes = await fetch('/api/admin/dashboard/stats?scope=sidebar', {
         credentials: 'include',
         cache: 'no-store',
       });
@@ -140,29 +137,28 @@ export default function SidebarClientWrapper() {
     }
   }, [performAutoLogout]);
 
-  // Fetch admin profile & stats
+  // Fetch admin profile & lightweight sidebar badge counts in parallel without blocking sidebar render
   useEffect(() => {
-    const fetchData = async () => {
+    let cancelled = false;
+
+    const loadProfile = async () => {
       try {
-        const [profileRes, statsRes] = await Promise.all([
-          fetch('/api/admin/me', { credentials: 'include', cache: 'no-store' }),
-          fetch('/api/admin/dashboard/stats', { credentials: 'include', cache: 'no-store' }),
-        ]);
-        
-        // Handle 401 Unauthorized (session expired or logged out)
-        if (profileRes.status === 401 || statsRes.status === 401) {
+        const profileRes = await fetchAdminMeCached();
+        if (cancelled) return;
+
+        if (profileRes.status === 401) {
           await performAutoLogout(roleRef.current, hadActiveSessionRef.current);
           return;
         }
 
-        if (profileRes.ok) {
-          const profile = await profileRes.json();
+        if (profileRes.status === 200 && profileRes.data?.success) {
+          const profile = profileRes.data;
           hadActiveSessionRef.current = true;
           roleRef.current = profile.role;
-          setAdminData({ 
-            name: profile.username, 
+          setAdminData({
+            name: profile.username,
             role: profile.role,
-            permissions: profile.permissions || []
+            permissions: profile.permissions || [],
           });
 
           if (typeof profile.sessionExpiresAt === 'number') {
@@ -176,27 +172,22 @@ export default function SidebarClientWrapper() {
             setSessionExpiresAt(effectiveExpiry);
           }
         }
-        
-        if (statsRes.ok) {
-          const statsData = await statsRes.json();
-          if (statsData.success) {
-            const nextStats = statsData.data?.stats || statsData.data || statsData;
-            if (typeof nextStats?.pendingOrders === 'number') {
-              prevPendingOrdersRef.current = nextStats.pendingOrders;
-            }
-            setStats(nextStats);
-          }
-        }
       } catch (err) {
-        console.error('Failed to fetch admin data:', err);
-        setIsAuthenticated(false);
+        if (!cancelled) {
+          console.error('Failed to fetch admin profile:', err);
+          setIsAuthenticated(false);
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
-    
-    fetchData();
-    
+
+    lastFetchedPathRef.current = pathname;
+    loadProfile();
+    fetchStatsOnly();
+
     // Poll for live order/message stats every 15 seconds while tab is visible
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
@@ -226,6 +217,7 @@ export default function SidebarClientWrapper() {
     window.addEventListener('winsor:admin-refresh-stats', handleCustomStatsRefresh);
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       window.removeEventListener('focus', handleFocusOrVisible);
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
@@ -233,9 +225,10 @@ export default function SidebarClientWrapper() {
     };
   }, [performAutoLogout, fetchStatsOnly]);
 
-  // Refresh sidebar badge counts when navigating between admin routes
+  // Refresh sidebar badge counts ONLY when actually navigating to a different admin route
   useEffect(() => {
-    if (!isLoading && isAuthenticated) {
+    if (!isLoading && isAuthenticated && pathname !== lastFetchedPathRef.current) {
+      lastFetchedPathRef.current = pathname;
       fetchStatsOnly();
     }
   }, [pathname, isLoading, isAuthenticated, fetchStatsOnly]);
@@ -324,7 +317,7 @@ export default function SidebarClientWrapper() {
   };
 
   // Show nothing while loading or if not authenticated
-  if (isLoading || !isAuthenticated || !SidebarComp) {
+  if (isLoading || !isAuthenticated) {
     return null;
   }
   
@@ -423,7 +416,7 @@ export default function SidebarClientWrapper() {
       )}
 
       {/* Sidebar Component */}
-      <SidebarComp 
+      <Sidebar 
         adminName={adminData.name} 
         adminRole={adminData.role} 
         permissions={adminData.permissions}

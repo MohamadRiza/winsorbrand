@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useClerk, SignInButton } from '@clerk/nextjs';
 import toast from 'react-hot-toast';
 import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
+import { submitKokoCheckoutForm } from '@/lib/kokoClient';
 import {
   ClientCouponResult,
   computeCouponTotals,
@@ -93,7 +94,7 @@ export default function GuestCheckoutModal({
   const [receiptSnapshot, setReceiptSnapshot] = useState<CompletedReceiptSnapshot | null>(null);
 
   // Payment state
-  const [payMethod, setPayMethod] = useState<'card' | 'bank_transfer'>('card');
+  const [payMethod, setPayMethod] = useState<'card' | 'koko' | 'bank_transfer'>('card');
   const [bankReceipt, setBankReceipt] = useState<File | null>(null);
   const [bankReceiptName, setBankReceiptName] = useState('');
   const [bankTransferConfirmed, setBankTransferConfirmed] = useState(false);
@@ -292,6 +293,46 @@ export default function GuestCheckoutModal({
         toast.loading('Redirecting to Payments.lk secure checkout...');
         window.location.assign(checkoutUrl);
         return;
+      } else if (payMethod === 'koko') {
+        const kokoRes = await fetch('/api/payment/koko/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            isGuest: true,
+            checkoutSource: checkoutSource || 'guest_buy_now',
+            returnPath: typeof window !== 'undefined' ? window.location.pathname : '/collections',
+            guestInfo: {
+              name: form.name.trim(),
+              email: resolvedEmail,
+              mobile: `${form.mobileCode} ${form.mobile.trim()}`,
+            },
+            items: items.map(i => ({
+              productId: i.productId,
+              colorVariant: i.colorVariant,
+              quantity: i.quantity,
+            })),
+            shippingAddress: {
+              address: form.address.trim(),
+              city: form.city.trim(),
+              postalCode: form.postalCode.trim(),
+              country: form.country,
+              mobile: form.mobile.trim(),
+              mobileCode: form.mobileCode,
+            },
+            couponCode: localCoupon?.code || null,
+            validationToken: localCoupon?.validationToken || null,
+          }),
+        });
+        const kokoData = await kokoRes.json();
+        if (!kokoRes.ok || !kokoData.success || !kokoData.data?.actionUrl || !kokoData.data?.fields) {
+          throw new Error(kokoData.error || 'Failed to initiate Koko checkout.');
+        }
+
+        setOrderRef(kokoData.data.orderRef || '');
+        isRedirecting = true;
+        toast.loading('Redirecting to Koko Buy Now Pay Later...');
+        submitKokoCheckoutForm(kokoData.data.actionUrl, kokoData.data.fields);
+        return;
       } else {
         const ref = orderRef || `WG-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
         setOrderRef(ref);
@@ -410,8 +451,13 @@ export default function GuestCheckoutModal({
       discountPercent: receiptSnapshot?.discountPercent ?? localCoupon?.discountPercent ?? undefined,
       discountAmount: receiptSnapshot?.discountAmount ?? (localCoupon ? discountAmount : undefined),
       finalTotal: snapFinalTotal,
-      paymentMethod: payMethod === 'card' ? 'Payments.lk Card Payment' : 'Direct Bank Transfer',
-      paymentStatus: payMethod === 'card' ? 'paid' : 'pending',
+      paymentMethod:
+        payMethod === 'card'
+          ? 'Payments.lk Card Payment'
+          : payMethod === 'koko'
+          ? 'Koko Buy Now Pay Later'
+          : 'Direct Bank Transfer',
+      paymentStatus: payMethod === 'bank_transfer' ? 'pending' : 'paid',
     });
 
     toast.success('PDF Receipt downloaded successfully!');
@@ -1260,7 +1306,41 @@ export default function GuestCheckoutModal({
                   </div>
                 </div>
 
-                {/* Option 2: Direct Bank Transfer */}
+                {/* Option 2: Koko Buy Now Pay Later */}
+                <div
+                  className={`gcm-pay-option ${payMethod === 'koko' ? 'active' : ''}`}
+                  onClick={() => { setPayMethod('koko'); setBankReceipt(null); setBankReceiptName(''); setBankTransferConfirmed(false); }}
+                >
+                  {payMethod === 'koko' && (
+                    <div className="gcm-corner-ribbon" title="Selected">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12" /></svg>
+                    </div>
+                  )}
+                  <div style={{ width: 18, height: 18, borderRadius: '50%', border: `1.5px solid ${payMethod === 'koko' ? '#8B6914' : 'rgba(139,105,20,0.4)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, background: payMethod === 'koko' ? 'linear-gradient(135deg, #9C7A3C, #8B6914)' : 'transparent', marginTop: 1 }}>
+                    {payMethod === 'koko' && <div style={{ width: 6, height: 6, background: '#fff', borderRadius: '50%' }} />}
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '9.5px', fontWeight: 800, letterSpacing: '0.08em', color: '#FFFFFF', background: 'linear-gradient(135deg, #6D28D9, #4F46E5)', borderRadius: 4, padding: '2px 6px' }}>
+                        KOKO
+                      </span>
+                      <span style={{ fontWeight: 600, fontSize: '13.5px', color: '#141414' }}>Koko: Buy Now Pay Later</span>
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#666666', marginTop: 3 }}>
+                      Pay in 3 interest free instalments with Koko.
+                    </div>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center', marginTop: 7 }}>
+                      <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#4C1D95', background: '#F5F3FF', border: '1px solid rgba(109,40,217,0.2)', borderRadius: 4, padding: '1.5px 6px' }}>
+                        3 × LKR {(finalTotal / 3).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                      <span style={{ fontSize: '8.5px', fontWeight: 600, color: '#6B5B3E', background: '#FAF8F4', border: '1px solid rgba(139,105,20,0.18)', borderRadius: 4, padding: '1.5px 6px', textTransform: 'uppercase' }}>
+                        0% Interest
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Option 3: Direct Bank Transfer */}
                 <div
                   className={`gcm-pay-option ${payMethod === 'bank_transfer' ? 'active' : ''}`}
                   onClick={() => setPayMethod('bank_transfer')}
@@ -1349,7 +1429,11 @@ export default function GuestCheckoutModal({
                       {bankReceiptUploading ? 'Uploading Receipt...' : 'Processing...'}
                     </>
                   ) : (
-                    payMethod === 'card' ? 'Continue to Payments.lk →' : 'Place Order — Bank Transfer'
+                    payMethod === 'card'
+                      ? 'Continue to Payments.lk →'
+                      : payMethod === 'koko'
+                      ? 'Continue to Koko →'
+                      : 'Place Order — Bank Transfer'
                   )}
                 </button>
 

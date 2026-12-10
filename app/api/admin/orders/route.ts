@@ -5,7 +5,9 @@ import { verifyPermissions } from '@/lib/authHelper';
 import {
   enrichOrdersForAdmin,
   isPlacedOrder,
+  PLACED_ORDER_DB_FILTER,
   reconcilePaymentsLkOrders,
+  scheduleBackgroundGatewayReconciliation,
 } from '@/lib/orderFulfillment';
 
 export const dynamic = 'force-dynamic';
@@ -19,15 +21,26 @@ export async function GET(req: NextRequest) {
 
     await connectDB();
 
-    // Fetch all order records sorted newest first so recent unpaid card checkouts can be reconciled first
-    const orders = await Order.find({}).sort({ createdAt: -1 }).lean();
+    const forceLiveSync = req.nextUrl.searchParams.get('sync') === '1';
 
-    // Reconcile pending/recent card sessions directly against Payments.lk API (promotes paid, purges expired unpaid drafts)
-    const syncedById = await reconcilePaymentsLkOrders(orders);
-    const placedOrders = orders
-      .map((o: any) => syncedById.get(String(o._id)) || o)
-      .filter(isPlacedOrder);
+    if (forceLiveSync) {
+      // Explicit manual Sync button: synchronously reconcile pending/recent online checkouts
+      const orders = await Order.find({}).sort({ createdAt: -1 }).lean();
+      const syncedById = await reconcilePaymentsLkOrders(orders);
+      const placedOrders = orders
+        .map((o: any) => syncedById.get(String(o._id)) || o)
+        .filter(isPlacedOrder);
+      const enrichedOrders = await enrichOrdersForAdmin(placedOrders);
+      return NextResponse.json({ success: true, data: enrichedOrders });
+    }
 
+    // Default fast path: return placed orders immediately from MongoDB and trigger
+    // throttled non-blocking gateway reconciliation in the background
+    scheduleBackgroundGatewayReconciliation();
+
+    const placedOrders = await Order.find(PLACED_ORDER_DB_FILTER)
+      .sort({ createdAt: -1 })
+      .lean();
     const enrichedOrders = await enrichOrdersForAdmin(placedOrders);
 
     return NextResponse.json({ success: true, data: enrichedOrders });

@@ -112,6 +112,8 @@ function CheckoutResultContent() {
 
   const orderRefParam = (searchParams.get('ref') || searchParams.get('orderRef') || '').trim();
   const tokenParam = (searchParams.get('token') || '').trim();
+  const providerParam = (searchParams.get('provider') || '').trim().toLowerCase();
+  const isKokoProvider = providerParam === 'koko';
   const checkoutIdParam = (
     searchParams.get('checkout_id') ||
     searchParams.get('checkoutId') ||
@@ -121,6 +123,7 @@ function CheckoutResultContent() {
     searchParams.get('flow') === 'cancel' ||
     searchParams.get('canceled') === 'true' ||
     searchParams.get('cancelled') === 'true';
+  const failedParam = searchParams.get('flow') === 'failed';
 
   const [outcome, setOutcome] = useState<ConfirmOutcome>({ state: 'loading' });
   const [checkingAgain, setCheckingAgain] = useState(false);
@@ -143,7 +146,11 @@ function CheckoutResultContent() {
       }
 
       try {
-        const res = await fetch('/api/payment/payments-lk/confirm', {
+        const confirmEndpoint = isKokoProvider
+          ? '/api/payment/koko/confirm'
+          : '/api/payment/payments-lk/confirm';
+
+        const res = await fetch(confirmEndpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -151,6 +158,7 @@ function CheckoutResultContent() {
             token: tokenParam,
             ...(checkoutIdParam ? { checkoutId: checkoutIdParam } : {}),
             canceled: canceledParam,
+            failed: failedParam,
           }),
         });
 
@@ -222,7 +230,7 @@ function CheckoutResultContent() {
         }
       }
     },
-    [orderRefParam, tokenParam, checkoutIdParam, canceledParam, clearCart]
+    [orderRefParam, tokenParam, checkoutIdParam, canceledParam, failedParam, isKokoProvider, clearCart]
   );
 
   useEffect(() => {
@@ -281,7 +289,10 @@ function CheckoutResultContent() {
         discountPercent: order.couponDiscountPercent || undefined,
         discountAmount: order.couponDiscountAmount || undefined,
         finalTotal: order.finalTotal,
-        paymentMethod: 'Payments.lk Card Payment',
+        paymentMethod:
+          order.paymentMethod === 'koko' || isKokoProvider
+            ? 'Koko Buy Now Pay Later'
+            : 'Payments.lk Card Payment',
         paymentStatus: 'paid',
         mobile: mobileString,
         customerMobile: mobileString,
@@ -324,7 +335,9 @@ function CheckoutResultContent() {
                 </svg>
               </div>
               <p className="text-[11px] font-semibold tracking-[0.26em] uppercase text-[#D4AF37] mb-2">
-                Payments.lk Verified Transaction
+                {outcome.order.paymentMethod === 'koko' || isKokoProvider
+                  ? 'Koko BNPL Verified Transaction'
+                  : 'Payments.lk Verified Transaction'}
               </p>
               <h1
                 className="text-3xl sm:text-4xl font-semibold text-[#FAF7F0] tracking-tight"
@@ -361,7 +374,9 @@ function CheckoutResultContent() {
                 <div className="sm:text-right">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                     <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    Paid via Payments.lk
+                    {outcome.order.paymentMethod === 'koko' || isKokoProvider
+                      ? 'Paid via Koko (3 Instalments)'
+                      : 'Paid via Payments.lk'}
                   </span>
                   {(outcome.order.cardScheme || outcome.order.cardLast4) && (
                     <p className="mt-1.5 text-xs text-[#6B5D47]">
@@ -501,7 +516,7 @@ function CheckoutResultContent() {
 
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#8B6914] mb-1">
-                Payments.lk Checkout
+                {isKokoProvider ? 'Koko Buy Now Pay Later' : 'Payments.lk Checkout'}
               </p>
               <h1
                 className="text-2xl sm:text-3xl font-semibold text-[#1A1209]"
@@ -560,7 +575,8 @@ function CheckoutResultContent() {
               </h1>
               <p className="mt-2 text-sm text-[#6B5D47] max-w-md mx-auto">
                 Your transaction (<span className="font-mono font-semibold">{outcome.orderRef}</span>) is currently{' '}
-                <span className="font-semibold">{formatGatewayStatusLabel(outcome.gatewayStatus)}</span> on Payments.lk.
+                <span className="font-semibold">{formatGatewayStatusLabel(outcome.gatewayStatus)}</span> on{' '}
+                {isKokoProvider ? 'Koko' : 'Payments.lk'}.
               </p>
             </div>
 

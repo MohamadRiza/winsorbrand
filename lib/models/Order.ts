@@ -143,7 +143,7 @@ const OrderSchema = new Schema<IOrderDocument>({
   // ── Payment Fields ────────────────────────────────────────────────────
   paymentMethod: {
     type: String,
-    enum: ['card', 'bank_transfer'],
+    enum: ['card', 'koko', 'bank_transfer'],
     default: 'card',
     index: true,
   },
@@ -155,7 +155,7 @@ const OrderSchema = new Schema<IOrderDocument>({
   },
   paymentProvider: {
     type: String,
-    enum: ['payments_lk', 'bank_transfer', null],
+    enum: ['payments_lk', 'koko', 'bank_transfer', null],
     default: null,
   },
   paymentsLkCheckoutId: {
@@ -203,6 +203,27 @@ const OrderSchema = new Schema<IOrderDocument>({
     default: null,
   },
   paymentsLkVerifiedAt: {
+    type: Date,
+    default: null,
+  },
+  kokoOrderId: {
+    type: String,
+    trim: true,
+    default: null,
+    index: true,
+  },
+  kokoTrnId: {
+    type: String,
+    trim: true,
+    default: null,
+    index: true,
+  },
+  kokoMode: {
+    type: String,
+    enum: ['qa', 'live', null],
+    default: null,
+  },
+  kokoVerifiedAt: {
     type: Date,
     default: null,
   },

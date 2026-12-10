@@ -9,6 +9,11 @@ import {
   PaymentsLkCheckout,
   retrievePaymentsLkCheckout,
 } from '@/lib/paymentsLk';
+import {
+  getKokoModeSafe,
+  KokoMode,
+  queryKokoOrderView,
+} from '@/lib/koko';
 import { IOrderItem } from '@/types';
 
 if (typeof window !== 'undefined') {
@@ -403,15 +408,133 @@ export async function finalizePaidOrderFromCheckout(params: {
 }
 
 /**
+ * Pure structural proof check used before rendering any Koko BNPL order as "Payment Succeeded".
+ */
+export function isOrderKokoConfirmed(order: any): boolean {
+  if (!order || order.paymentMethod !== 'koko') return false;
+  if (order.paymentProvider !== 'koko') return false;
+  if (order.paymentStatus !== 'paid') return false;
+  if (!order.kokoOrderId || !order.kokoTrnId) return false;
+  if (!order.paidAt || !order.kokoVerifiedAt) return false;
+  if (order.kokoMode && order.kokoMode !== getKokoModeSafe()) return false;
+  return true;
+}
+
+/**
+ * Atomically fulfill a verified Koko BNPL order ONCE (paymentStatus -> 'paid', stock decrement,
+ * coupon consumption, and cart clearing). Safe for concurrent webhook + return + orderView calls.
+ */
+export async function finalizePaidKokoOrder(params: {
+  order: IOrderDocument;
+  kokoOrderId: string;
+  trnId: string;
+  mode?: KokoMode;
+}): Promise<{
+  ok: true;
+  alreadyPaid: boolean;
+  order: IOrderDocument;
+} | {
+  ok: false;
+  reason: string;
+}> {
+  await connectDB();
+
+  const { order, kokoOrderId, trnId } = params;
+  const activeMode = params.mode || getKokoModeSafe();
+
+  if (order.paymentMethod !== 'koko') {
+    return { ok: false, reason: 'Order is not a Koko BNPL order.' };
+  }
+  if (order.kokoOrderId && order.kokoOrderId !== kokoOrderId && order.orderRef !== kokoOrderId) {
+    return { ok: false, reason: 'Koko order ID does not match order record.' };
+  }
+  if (!trnId || !trnId.trim()) {
+    return { ok: false, reason: 'Missing Koko transaction ID (trnId).' };
+  }
+
+  const now = new Date();
+  const verifiedMeta = {
+    paymentProvider: 'koko' as const,
+    kokoOrderId: order.kokoOrderId || kokoOrderId,
+    kokoTrnId: trnId.trim(),
+    kokoMode: activeMode,
+    kokoVerifiedAt: now,
+    paymentFailureReason: null,
+  };
+
+  const transitionedOrder = await Order.findOneAndUpdate(
+    { _id: order._id, paymentStatus: { $ne: 'paid' } },
+    {
+      $set: {
+        paymentStatus: 'paid',
+        paidAt: now,
+        ...verifiedMeta,
+      },
+    },
+    { new: true }
+  );
+
+  const alreadyPaid = !transitionedOrder;
+  let activeOrder = transitionedOrder;
+
+  if (!activeOrder) {
+    activeOrder =
+      (await Order.findByIdAndUpdate(order._id, { $set: verifiedMeta }, { new: true })) ||
+      (await Order.findById(order._id)) ||
+      order;
+  }
+
+  // Commit inventory ONCE
+  const inventoryClaim = await Order.findOneAndUpdate(
+    { _id: order._id, inventoryCommitted: false },
+    { $set: { inventoryCommitted: true } },
+    { new: true }
+  );
+  if (inventoryClaim) {
+    await decrementStockForOrderItems(activeOrder.items as IOrderItem[]);
+  }
+
+  // Commit coupon usage ONCE
+  if (activeOrder.couponCode) {
+    const couponClaim = await Order.findOneAndUpdate(
+      { _id: order._id, couponCommitted: false },
+      { $set: { couponCommitted: true } },
+      { new: true }
+    );
+    if (couponClaim) {
+      await consumeVerifiedCouponCode(activeOrder.couponCode);
+    }
+  }
+
+  // Clear signed-in user's server Cart if checkout originated from cart
+  if (activeOrder.checkoutSource === 'cart' && activeOrder.clerkId) {
+    try {
+      await Cart.updateOne(
+        { clerkId: activeOrder.clerkId },
+        { $set: { items: [] } }
+      );
+    } catch (cartErr) {
+      console.warn('[OrderFulfillment] Non-fatal error clearing server cart for Koko:', cartErr);
+    }
+  }
+
+  return {
+    ok: true,
+    alreadyPaid,
+    order: activeOrder,
+  };
+}
+
+/**
  * MongoDB query filter matching ONLY real placed orders:
  * - All direct bank_transfer orders (pending receipt verification, paid, or rejected)
- * - Online card orders ONLY once payment has been confirmed (`paymentStatus: 'paid'`)
- * Excludes unpaid, cancelled, failed, or abandoned Payments.lk checkout sessions.
+ * - Online gateway orders (Payments.lk card & Koko BNPL) ONLY once paymentStatus === 'paid'
+ * Excludes unpaid, cancelled, failed, or abandoned online checkout sessions.
  */
 export const PLACED_ORDER_DB_FILTER: Record<string, any> = {
   $nor: [
     {
-      paymentMethod: 'card',
+      paymentMethod: { $in: ['card', 'koko'] },
       paymentStatus: { $in: ['pending', 'failed'] },
     },
   ],
@@ -423,7 +546,7 @@ export const PLACED_ORDER_DB_FILTER: Record<string, any> = {
 export function isPlacedOrder(order: any): boolean {
   if (!order || order._deletedUnpaidDraft) return false;
   if (
-    order.paymentMethod === 'card' &&
+    (order.paymentMethod === 'card' || order.paymentMethod === 'koko') &&
     (order.paymentStatus === 'pending' || order.paymentStatus === 'failed')
   ) {
     return false;
@@ -432,14 +555,14 @@ export function isPlacedOrder(order: any): boolean {
 }
 
 /**
- * Safely delete an unpaid/expired/cancelled card checkout draft ONLY when
+ * Safely delete an unpaid/expired/cancelled online gateway draft ONLY when
  * neither payment, inventory, nor coupon was ever committed.
  */
 export async function deleteUnpaidCardOrderDraft(orderId: string): Promise<boolean> {
   await connectDB();
   const res = await Order.deleteOne({
     _id: orderId,
-    paymentMethod: 'card',
+    paymentMethod: { $in: ['card', 'koko'] },
     paymentStatus: { $in: ['pending', 'failed'] },
     inventoryCommitted: false,
     paidAt: null,
@@ -448,8 +571,8 @@ export async function deleteUnpaidCardOrderDraft(orderId: string): Promise<boole
 }
 
 /**
- * Mark an unpaid pending card order as failed without ever overwriting already-paid orders
- * or touching inventory/coupons (since neither was committed on pending card initiation).
+ * Mark an unpaid pending online order (card or Koko) as failed without ever overwriting
+ * already-paid orders or touching inventory/coupons.
  */
 export async function markPendingCardOrderFailed(params: {
   orderId: string;
@@ -459,7 +582,7 @@ export async function markPendingCardOrderFailed(params: {
   return Order.findOneAndUpdate(
     {
       _id: params.orderId,
-      paymentMethod: 'card',
+      paymentMethod: { $in: ['card', 'koko'] },
       paymentStatus: { $in: ['pending', 'failed'] },
       paidAt: null,
     },
@@ -659,7 +782,192 @@ export async function verifyAndSyncPaymentsLkOrder(orderDoc: any): Promise<{
 }
 
 /**
- * Reconcile pending or unverified Payments.lk card orders against Payments.lk API
+ * Query Koko `orderView` live to confirm whether payment succeeded for a Koko BNPL order,
+ * atomically fulfilling or updating DB status accordingly.
+ */
+export async function verifyAndSyncKokoOrder(orderDoc: any): Promise<{
+  confirmed: boolean;
+  gatewayStatus: string;
+  message: string;
+  order: any;
+}> {
+  await connectDB();
+
+  if (!orderDoc || orderDoc.paymentMethod !== 'koko') {
+    return {
+      confirmed: false,
+      gatewayStatus: 'not_applicable',
+      message: 'Only Koko BNPL orders can be verified with Koko.',
+      order: orderDoc,
+    };
+  }
+
+  const lookupId = String(orderDoc.kokoOrderId || orderDoc.orderRef || '').trim();
+  if (!lookupId) {
+    return {
+      confirmed: false,
+      gatewayStatus: 'missing_order_id',
+      message: 'No Koko order ID is linked to this order.',
+      order: orderDoc,
+    };
+  }
+
+  const view = await queryKokoOrderView(lookupId);
+
+  if (view.status === 'SUCCESS') {
+    if (!view.signatureVerified) {
+      return {
+        confirmed: false,
+        gatewayStatus: 'invalid_signature',
+        message: 'Koko orderView response signature could not be verified.',
+        order: orderDoc,
+      };
+    }
+
+    const dbDoc = await Order.findById(orderDoc._id);
+    if (!dbDoc) {
+      return {
+        confirmed: false,
+        gatewayStatus: 'not_found',
+        message: 'Order record no longer exists.',
+        order: orderDoc,
+      };
+    }
+
+    const fulfillment = await finalizePaidKokoOrder({
+      order: dbDoc,
+      kokoOrderId: view.orderId,
+      trnId: view.trnId || `koko_${view.orderId}`,
+      mode: view.mode,
+    });
+
+    if (fulfillment.ok) {
+      const updated = await Order.findById(orderDoc._id).lean();
+      return {
+        confirmed: true,
+        gatewayStatus: 'succeeded',
+        message: '100% confirmed: Koko BNPL payment succeeded for this order.',
+        order: updated || fulfillment.order.toObject(),
+      };
+    }
+
+    return {
+      confirmed: false,
+      gatewayStatus: view.rawStatus.toLowerCase(),
+      message: fulfillment.reason,
+      order: orderDoc,
+    };
+  }
+
+  if (view.status === 'FAILED' || view.status === 'CANCELED') {
+    const ageMs = orderDoc.createdAt ? Date.now() - new Date(orderDoc.createdAt).getTime() : 0;
+    const reason =
+      view.status === 'CANCELED'
+        ? 'Koko payment was cancelled before completion.'
+        : 'Koko payment was declined or failed.';
+
+    if (ageMs > 2 * 60 * 60 * 1000 && orderDoc.paymentStatus !== 'paid' && !orderDoc.paidAt) {
+      const deleted = await deleteUnpaidCardOrderDraft(String(orderDoc._id));
+      if (deleted) {
+        return {
+          confirmed: false,
+          gatewayStatus: view.status.toLowerCase(),
+          message: reason,
+          order: { ...orderDoc, paymentStatus: 'failed', _deletedUnpaidDraft: true },
+        };
+      }
+    }
+
+    const failedDoc = await markPendingCardOrderFailed({
+      orderId: String(orderDoc._id),
+      reason,
+    });
+    return {
+      confirmed: false,
+      gatewayStatus: view.status.toLowerCase(),
+      message: reason,
+      order: failedDoc ? failedDoc.toObject() : orderDoc,
+    };
+  }
+
+  if (view.status === 'PENDING') {
+    const ageMs = orderDoc.createdAt ? Date.now() - new Date(orderDoc.createdAt).getTime() : 0;
+    // Abandoned Koko sessions that remain unpaid after 3 hours will not complete;
+    // mark failed (or purge after 6 hours) so admin endpoints don't poll stale drafts forever.
+    if (ageMs > 6 * 60 * 60 * 1000 && orderDoc.paymentStatus !== 'paid' && !orderDoc.paidAt) {
+      const deleted = await deleteUnpaidCardOrderDraft(String(orderDoc._id));
+      if (deleted) {
+        return {
+          confirmed: false,
+          gatewayStatus: 'expired',
+          message: 'Abandoned Koko checkout expired before payment.',
+          order: { ...orderDoc, paymentStatus: 'failed', _deletedUnpaidDraft: true },
+        };
+      }
+    } else if (ageMs > 3 * 60 * 60 * 1000 && orderDoc.paymentStatus === 'pending' && !orderDoc.paidAt) {
+      const failedDoc = await markPendingCardOrderFailed({
+        orderId: String(orderDoc._id),
+        reason: 'Koko checkout expired before payment was completed.',
+      });
+      return {
+        confirmed: false,
+        gatewayStatus: 'expired',
+        message: 'Koko checkout expired before payment was completed.',
+        order: failedDoc ? failedDoc.toObject() : orderDoc,
+      };
+    }
+  }
+
+  return {
+    confirmed: false,
+    gatewayStatus: view.status.toLowerCase(),
+    message: 'Koko payment is still pending completion.',
+    order: orderDoc,
+  };
+}
+
+const BG_RECONCILE_COOLDOWN_MS = 30_000;
+let lastBgReconcileAt = 0;
+let inFlightBgReconcile: Promise<void> | null = null;
+
+/**
+ * Trigger gateway reconciliation for pending online orders asynchronously in the background
+ * (single-flight, 30s cooldown) so admin pages & sidebar stats never block waiting for
+ * external Payments.lk / Koko HTTPS round-trips.
+ */
+export function scheduleBackgroundGatewayReconciliation(): void {
+  const now = Date.now();
+  if (inFlightBgReconcile || now - lastBgReconcileAt < BG_RECONCILE_COOLDOWN_MS) {
+    return;
+  }
+  lastBgReconcileAt = now;
+
+  inFlightBgReconcile = (async () => {
+    try {
+      await connectDB();
+      const recentCutoff = new Date(Date.now() - 48 * 60 * 60 * 1000);
+      const pendingCandidates = await Order.find({
+        paymentMethod: { $in: ['card', 'koko'] },
+        paymentStatus: 'pending',
+        createdAt: { $gte: recentCutoff },
+      })
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean();
+
+      if (pendingCandidates.length > 0) {
+        await reconcilePaymentsLkOrders(pendingCandidates);
+      }
+    } catch (err) {
+      console.warn('[OrderReconcile] Background gateway reconciliation warning:', (err as Error)?.message || err);
+    } finally {
+      inFlightBgReconcile = null;
+    }
+  })();
+}
+
+/**
+ * Reconcile pending or unverified online gateway orders (Payments.lk & Koko BNPL)
  * in bounded concurrent batches so admin order tables reflect 100%-confirmed payments
  * even if the customer closed the gateway tab before returning to /checkout/result,
  * while purging expired unpaid checkout drafts.
@@ -667,15 +975,28 @@ export async function verifyAndSyncPaymentsLkOrder(orderDoc: any): Promise<{
 export async function reconcilePaymentsLkOrders(orders: any[]): Promise<Map<string, any>> {
   const updatedById = new Map<string, any>();
   const recentCutoffMs = Date.now() - 48 * 60 * 60 * 1000;
+  const kokoConfigured = Boolean(process.env.KOKO_MERCHANT_ID && process.env.KOKO_API_KEY && process.env.KOKO_PRIVATE_KEY);
 
   const candidates = orders.filter((o) => {
-    if (o?.paymentMethod !== 'card' || !o?.paymentsLkCheckoutId) return false;
-    if (o.paymentStatus === 'pending') return true;
-    if (o.paymentStatus === 'paid' && !isOrderPaymentsLkConfirmed(o)) return true;
-    if (o.paymentStatus === 'failed' && !o.paidAt) {
-      const createdMs = o.createdAt ? new Date(o.createdAt).getTime() : 0;
-      return createdMs >= recentCutoffMs;
+    if (o?.paymentMethod === 'card' && o?.paymentsLkCheckoutId) {
+      if (o.paymentStatus === 'pending') return true;
+      if (o.paymentStatus === 'paid' && !isOrderPaymentsLkConfirmed(o)) return true;
+      if (o.paymentStatus === 'failed' && !o.paidAt) {
+        const createdMs = o.createdAt ? new Date(o.createdAt).getTime() : 0;
+        return createdMs >= recentCutoffMs;
+      }
+      return false;
     }
+
+    if (kokoConfigured && o?.paymentMethod === 'koko' && (o?.kokoOrderId || o?.orderRef)) {
+      if (o.paymentStatus === 'pending') {
+        const createdMs = o.createdAt ? new Date(o.createdAt).getTime() : 0;
+        return createdMs >= recentCutoffMs;
+      }
+      if (o.paymentStatus === 'paid' && !isOrderKokoConfirmed(o)) return true;
+      return false;
+    }
+
     return false;
   });
 
@@ -685,14 +1006,19 @@ export async function reconcilePaymentsLkOrders(orders: any[]): Promise<Map<stri
     await Promise.all(
       batch.map(async (orderDoc) => {
         try {
-          const result = await verifyAndSyncPaymentsLkOrder(orderDoc);
+          const result =
+            orderDoc.paymentMethod === 'koko'
+              ? await verifyAndSyncKokoOrder(orderDoc)
+              : await verifyAndSyncPaymentsLkOrder(orderDoc);
           if (result.order?._id) {
             updatedById.set(String(result.order._id), result.order);
           }
         } catch (err: any) {
-          // Clean up orphaned unpaid test/live-mismatch drafts that return 404 on Payments.lk
+          // Clean up orphaned unpaid test/live-mismatch drafts that return 404 or not-found on gateway
+          const ageMs = orderDoc.createdAt ? Date.now() - new Date(orderDoc.createdAt).getTime() : 0;
           if (
-            err?.status === 404 &&
+            ((orderDoc.paymentMethod === 'card' && err?.status === 404) ||
+              (orderDoc.paymentMethod === 'koko' && (err?.status === 400 || err?.status === 404) && ageMs > 60 * 60 * 1000)) &&
             orderDoc.paymentStatus !== 'paid' &&
             orderDoc.inventoryCommitted === false &&
             !orderDoc.paidAt
@@ -727,17 +1053,17 @@ export async function enrichOrdersForAdmin(rawOrders: any[]): Promise<any[]> {
   if (!Array.isArray(rawOrders) || rawOrders.length === 0) return [];
 
   const clerkIds = Array.from(new Set(rawOrders.map((o: any) => o.clerkId).filter(Boolean)));
-  const customers = clerkIds.length > 0
-    ? await Customer.find({ clerkId: { $in: clerkIds } }).lean()
-    : [];
-  const customerMap = new Map(customers.map((c: any) => [c.clerkId, c]));
-
   const allProductIds = Array.from(
     new Set(rawOrders.flatMap((o: any) => (o.items || []).map((i: any) => i.productId)).filter(Boolean))
   );
-  const products = allProductIds.length > 0
-    ? await Product.find({ _id: { $in: allProductIds } } as any).select('_id thumbnail colorVariants').lean()
-    : [];
+
+  const [customers, products] = await Promise.all([
+    clerkIds.length > 0 ? Customer.find({ clerkId: { $in: clerkIds } }).lean() : Promise.resolve([]),
+    allProductIds.length > 0
+      ? Product.find({ _id: { $in: allProductIds } } as any).select('_id thumbnail colorVariants').lean()
+      : Promise.resolve([]),
+  ]);
+  const customerMap = new Map(customers.map((c: any) => [c.clerkId, c]));
   const productMap = new Map(products.map((p: any) => [p._id.toString(), p]));
 
   return rawOrders.map((order: any) => {
@@ -781,7 +1107,10 @@ export async function enrichOrdersForAdmin(rawOrders: any[]): Promise<any[]> {
       customerName,
       customerEmail,
       customerMobile,
-      gatewayConfirmed: isOrderPaymentsLkConfirmed(order),
+      gatewayConfirmed:
+        order.paymentMethod === 'koko'
+          ? isOrderKokoConfirmed(order)
+          : isOrderPaymentsLkConfirmed(order),
     };
   });
 }

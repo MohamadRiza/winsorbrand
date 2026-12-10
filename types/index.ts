@@ -88,7 +88,7 @@ export interface ApiResponse<T> {
 
 export type OrderStatus = 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'cancel_requested';
 
-export type PaymentMethod = 'card' | 'bank_transfer';
+export type PaymentMethod = 'card' | 'koko' | 'bank_transfer';
 export type PaymentStatus = 'pending' | 'paid' | 'failed';
 
 export interface IOrderItem {
@@ -115,7 +115,7 @@ export interface IOrderShippingAddress {
   mobileCode: string;
 }
 
-export type PaymentProvider = 'payments_lk' | 'bank_transfer';
+export type PaymentProvider = 'payments_lk' | 'koko' | 'bank_transfer';
 export type CheckoutSource = 'cart' | 'buy_now' | 'guest_cart' | 'guest_buy_now';
 
 export interface IOrder {
@@ -156,6 +156,10 @@ export interface IOrder {
   paymentsLkNetCents?: number | null;
   paymentsLkRefundedCents?: number | null;
   paymentsLkVerifiedAt?: Date | null;
+  kokoOrderId?: string | null;
+  kokoTrnId?: string | null;
+  kokoMode?: 'qa' | 'live' | null;
+  kokoVerifiedAt?: Date | null;
   gatewayConfirmed?: boolean;
   checkoutSource?: CheckoutSource | null;
   inventoryCommitted?: boolean;

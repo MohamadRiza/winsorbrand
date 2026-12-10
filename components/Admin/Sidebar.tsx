@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { toast } from 'react-hot-toast';
+import { clearAdminMeCache } from '@/lib/adminSessionClient';
 
 // Type alias for cleaner JSX usage throughout this file
 type IconComponent = (props: { active: boolean }) => React.JSX.Element;
@@ -252,6 +253,7 @@ export default function Sidebar({
 
   const handleLogout = async () => {
     try {
+      clearAdminMeCache();
       await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' });
       toast.success('Logged out successfully');
       router.push(adminRole === 'staff' ? '/staff/login' : '/admin/login');
@@ -330,7 +332,6 @@ export default function Sidebar({
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@300;400;500;600&display=swap');
         .sb-link { transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); border: 1px solid transparent; margin: 0 8px; border-radius: 8px; }
         .sb-link:hover { background: rgba(139, 105, 20, 0.08); border-color: rgba(139, 105, 20, 0.18); color: #1a1209 !important; backdrop-filter: blur(8px); }
         .sb-link-active { 

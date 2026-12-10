@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 import GuestCheckoutModal from '@/components/Checkout/GuestCheckoutModal';
 import WinsorLoader from '@/components/WinsorLoader';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
+import { submitKokoCheckoutForm } from '@/lib/kokoClient';
 import {
   ClientCouponResult,
   computeCouponTotals,
@@ -75,7 +76,7 @@ export default function CartPage() {
   const [showGuestCheckoutModal, setShowGuestCheckoutModal] = useState(false);
 
   // ── Payment Method States ──────────────────────────────────────────
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'bank_transfer'>('card');
+  const [paymentMethod, setPaymentMethod] = useState<'card' | 'koko' | 'bank_transfer'>('card');
   const [bankReceipt, setBankReceipt] = useState<File | null>(null);
   const [bankReceiptName, setBankReceiptName] = useState('');
   const [bankReceiptUploading, setBankReceiptUploading] = useState(false);
@@ -484,7 +485,50 @@ export default function CartPage() {
         window.location.assign(checkoutUrl);
         return;
 
-        // ── Step 2b: Bank transfer receipt upload ────────────────────────────
+        // ── Step 2b: Koko Buy Now Pay Later (3 Instalments) ──────────────────
+      } else if (paymentMethod === 'koko') {
+        const kokoRes = await fetch('/api/payment/koko/checkout', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            clerkId: user?.id,
+            isGuest: false,
+            checkoutSource: 'cart',
+            returnPath: '/cart',
+            items: orderItems,
+            shippingAddress: {
+              address: profile.address,
+              city: profile.city,
+              postalCode: profile.postalCode,
+              country: profile.country,
+              mobile: profile.mobile,
+              mobileCode: profile.mobileCode,
+            },
+            isGift: orderHasGifts,
+            couponCode: appliedCoupon?.code || null,
+            validationToken: appliedCoupon?.validationToken || null,
+            customerName:
+              user?.fullName ||
+              [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+              profile?.name ||
+              'Valued Patron',
+            customerEmail: user?.emailAddresses?.[0]?.emailAddress || profile?.email || '',
+            customerMobile: `${profile?.mobileCode || ''} ${profile?.mobile || ''}`.trim(),
+          }),
+        });
+
+        const kokoData = await kokoRes.json();
+        if (!kokoRes.ok || !kokoData.success || !kokoData.data?.actionUrl || !kokoData.data?.fields) {
+          throw new Error(kokoData.error || 'Failed to initiate Koko checkout.');
+        }
+
+        setOrderRef(kokoData.data.orderRef || '');
+        isRedirecting = true;
+        toast.loading('Redirecting to Koko Buy Now Pay Later...');
+        submitKokoCheckoutForm(kokoData.data.actionUrl, kokoData.data.fields);
+        return;
+
+        // ── Step 2c: Bank transfer receipt upload ────────────────────────────
       } else {
         const ref = `WNS-2026-${Math.floor(100000 + Math.random() * 900000)}`;
         setOrderRef(ref);
@@ -2294,7 +2338,39 @@ export default function CartPage() {
                     </div>
                   </div>
 
-                  {/* Option 2: Direct Bank Transfer */}
+                  {/* Option 2: Koko Buy Now Pay Later */}
+                  <div
+                    className={`bnm-pay-option ${paymentMethod === 'koko' ? 'active' : ''}`}
+                    onClick={() => { setPaymentMethod('koko'); setBankReceipt(null); setBankReceiptName(''); setBankTransferConfirmed(false); }}
+                  >
+                    {paymentMethod === 'koko' && (
+                      <div className="bnm-corner-ribbon" title="Selected">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>
+                      </div>
+                    )}
+                    <div className={`bnm-radio ${paymentMethod === 'koko' ? 'active' : ''}`} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.08em', color: '#FFFFFF', background: 'linear-gradient(135deg, #6D28D9, #4F46E5)', borderRadius: 5, padding: '2px 7px' }}>
+                          KOKO
+                        </span>
+                        <span style={{ fontWeight: 600, fontSize: '13.5px', color: '#141414' }}>Koko: Buy Now Pay Later</span>
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: '#666666', marginTop: 3 }}>
+                        Pay in 3 interest free instalments with Koko.
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 7 }}>
+                        <span style={{ fontSize: '10px', fontWeight: 700, color: '#4C1D95', background: '#F5F3FF', border: '1px solid rgba(109,40,217,0.2)', borderRadius: 4, padding: '2px 7px' }}>
+                          3 × {convertPrice(Math.round(((appliedCoupon ? selectedFinalTotal : selectedSubtotal) / 3) * 100) / 100)}
+                        </span>
+                        <span style={{ fontSize: '9px', fontWeight: 600, color: '#141414', background: '#F8F7F4', border: '1px solid rgba(20,20,20,0.1)', borderRadius: 4, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                          0% Interest
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Option 3: Direct Bank Transfer */}
                   <div
                     className={`bnm-pay-option ${paymentMethod === 'bank_transfer' ? 'active' : ''}`}
                     onClick={() => setPaymentMethod('bank_transfer')}
@@ -2381,7 +2457,13 @@ export default function CartPage() {
                           {bankReceiptUploading ? 'Uploading Receipt...' : 'Processing...'}
                         </>
                       ) : (
-                        <>{paymentMethod === 'card' ? 'Continue to Payments.lk →' : 'Place Order →'}</>
+                        <>
+                          {paymentMethod === 'card'
+                            ? 'Continue to Payments.lk →'
+                            : paymentMethod === 'koko'
+                            ? 'Continue to Koko →'
+                            : 'Place Order →'}
+                        </>
                       )}
                     </button>
                   </div>

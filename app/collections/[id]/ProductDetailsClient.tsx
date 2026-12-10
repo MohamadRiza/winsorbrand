@@ -2162,6 +2162,16 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
                 <div className="mb-5">
                   <div className="pdp-price lining-nums">{convertPrice(product.price)}</div>
                   <div className="pdp-tax-note">Inclusive of all taxes · Nationwide Fixed MRP</div>
+                  <div className="mt-2 inline-flex items-center gap-1.5 flex-wrap text-[12px] text-[#4A443B] bg-[#FAF8F4] border border-[#141414]/10 rounded-lg px-2.5 py-1.5">
+                    <span>or 3 interest-free instalments of</span>
+                    <span className="font-semibold text-[#141414] lining-nums">
+                      {convertPrice(Math.round((product.price / 3) * 100) / 100)}
+                    </span>
+                    <span>with</span>
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-extrabold tracking-wider text-white bg-gradient-to-r from-[#6D28D9] to-[#4F46E5]">
+                      KOKO
+                    </span>
+                  </div>
                 </div>
 
                 {/* Color Variant Swatches */}

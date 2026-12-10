@@ -491,9 +491,11 @@ export default function AdminDashboard(): React.JSX.Element {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '400px' }}>
-        <WinsorLoader label="Loading Overview…" />
-      </div>
+      <PermissionGate permission="dashboard_view">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '400px' }}>
+          <WinsorLoader label="Loading Overview…" />
+        </div>
+      </PermissionGate>
     );
   }
 

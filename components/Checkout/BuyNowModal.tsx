@@ -5,6 +5,7 @@ import { useAuth } from '@clerk/nextjs';
 import toast from 'react-hot-toast';
 import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
+import { submitKokoCheckoutForm } from '@/lib/kokoClient';
 
 export interface BuyNowItem {
   productId: string;
@@ -37,7 +38,7 @@ interface BuyNowModalProps {
   onOrderSuccess?: (orderRef: string) => void;
 }
 
-type PayMethod = 'card' | 'bank_transfer';
+type PayMethod = 'card' | 'koko' | 'bank_transfer';
 type Step = 'confirm' | 'payment' | 'success';
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
@@ -154,6 +155,50 @@ export default function BuyNowModal({
         toast.loading('Redirecting to Payments.lk secure checkout...');
         window.location.assign(checkoutUrl);
         return;
+      } else if (payMethod === 'koko') {
+        const kokoRes = await fetch('/api/payment/koko/checkout', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            clerkId: clerkUserId || profile?.clerkId,
+            isGuest: false,
+            checkoutSource: 'buy_now',
+            returnPath: typeof window !== 'undefined' ? window.location.pathname : '/collections',
+            items: [{
+              productId: item.productId,
+              colorVariant: item.colorVariant || '',
+              quantity: item.quantity,
+              isGift: false,
+              giftNote: '',
+              canvaLink: '',
+              giftAttachmentUrl: '',
+              giftAttachmentName: '',
+            }],
+            shippingAddress: {
+              address: profile!.address,
+              city: profile!.city,
+              postalCode: profile!.postalCode,
+              country: profile!.country,
+              mobile: profile!.mobile,
+              mobileCode: profile!.mobileCode,
+            },
+            isGift: false,
+            couponCode: null,
+            validationToken: null,
+            customerName: [userFirstName, userLastName].filter(Boolean).join(' ') || profile?.name || 'Valued Client',
+            customerEmail: userEmail || profile?.email || '',
+            customerMobile: `${profile?.mobileCode || ''} ${profile?.mobile || ''}`.trim(),
+          }),
+        });
+        const kokoData = await kokoRes.json();
+        if (!kokoRes.ok || !kokoData.success || !kokoData.data?.actionUrl || !kokoData.data?.fields) {
+          throw new Error(kokoData.error || 'Failed to initiate Koko checkout.');
+        }
+        setOrderRef(kokoData.data.orderRef || '');
+        isRedirecting = true;
+        toast.loading('Redirecting to Koko Buy Now Pay Later...');
+        submitKokoCheckoutForm(kokoData.data.actionUrl, kokoData.data.fields);
+        return;
       } else {
         const ref = `WN-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
         setOrderRef(ref);
@@ -238,8 +283,13 @@ export default function BuyNowModal({
       items: [{ productTitle: item.productTitle, productModelNo: item.productModelNo, colorVariant: item.colorVariant, quantity: item.quantity, price: item.price }],
       subtotal,
       finalTotal: subtotal,
-      paymentMethod: payMethod === 'card' ? 'Payments.lk Card Payment' : 'Direct Bank Transfer',
-      paymentStatus: payMethod === 'card' ? 'paid' : 'pending',
+      paymentMethod:
+        payMethod === 'card'
+          ? 'Payments.lk Card Payment'
+          : payMethod === 'koko'
+          ? 'Koko Buy Now Pay Later'
+          : 'Direct Bank Transfer',
+      paymentStatus: payMethod === 'bank_transfer' ? 'pending' : 'paid',
     });
     toast.success('PDF Receipt downloaded successfully!');
   };
@@ -842,7 +892,39 @@ export default function BuyNowModal({
                   </div>
                 </div>
 
-                {/* Option 2: Direct Bank Transfer */}
+                {/* Option 2: Koko Buy Now Pay Later */}
+                <div
+                  className={`bnm-pay-option ${payMethod === 'koko' ? 'active' : ''}`}
+                  onClick={() => { setPayMethod('koko'); setBankReceipt(null); setBankReceiptName(''); setBankTransferConfirmed(false); }}
+                >
+                  {payMethod === 'koko' && (
+                    <div className="bnm-corner-ribbon" title="Selected">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>
+                    </div>
+                  )}
+                  <div className={`bnm-radio ${payMethod === 'koko' ? 'active' : ''}`} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '10px', fontWeight: 800, letterSpacing: '0.08em', color: '#FFFFFF', background: 'linear-gradient(135deg, #6D28D9, #4F46E5)', borderRadius: 5, padding: '2px 7px' }}>
+                        KOKO
+                      </span>
+                      <span style={{ fontWeight: 600, fontSize: '13.5px', color: '#141414' }}>Koko: Buy Now Pay Later</span>
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: '#666666', marginTop: 3 }}>
+                      Pay in 3 interest free instalments with Koko.
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 7 }}>
+                      <span style={{ fontSize: '10px', fontWeight: 700, color: '#4C1D95', background: '#F5F3FF', border: '1px solid rgba(109,40,217,0.2)', borderRadius: 4, padding: '2px 7px' }}>
+                        3 × LKR {(subtotal / 3).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                      <span style={{ fontSize: '9px', fontWeight: 600, color: '#6B5B3E', background: '#FAF8F4', border: '1px solid rgba(139,105,20,0.18)', borderRadius: 4, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        0% Interest
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Option 3: Direct Bank Transfer */}
                 <div
                   className={`bnm-pay-option ${payMethod === 'bank_transfer' ? 'active' : ''}`}
                   onClick={() => setPayMethod('bank_transfer')}
@@ -936,7 +1018,11 @@ export default function BuyNowModal({
                       </>
                     ) : (
                       <>
-                        {payMethod === 'card' ? 'Continue to Payments.lk →' : 'Place Order →'}
+                        {payMethod === 'card'
+                          ? 'Continue to Payments.lk →'
+                          : payMethod === 'koko'
+                          ? 'Continue to Koko →'
+                          : 'Place Order →'}
                       </>
                     )}
                   </button>
