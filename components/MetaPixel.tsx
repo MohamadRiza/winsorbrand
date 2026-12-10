@@ -1,45 +1,98 @@
 'use client';
 
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import Script from 'next/script';
 
-const META_PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID || '1167445189548187';
+const META_PIXEL_ID = (process.env.NEXT_PUBLIC_META_PIXEL_ID || '1891893468826684').replace(/[^0-9]/g, '');
+const INTERNAL_PORTAL_RE = /^\/(admin|staff)(\/|$)/;
+
+let hasConsumedBootPageView = false;
+let lastTrackedUrl = '';
+
+interface FbqFunction {
+  (...args: unknown[]): void;
+  callMethod?: (...args: unknown[]) => void;
+  push?: FbqFunction;
+  loaded?: boolean;
+  version?: string;
+  queue?: unknown[][];
+}
 
 declare global {
   interface Window {
-    fbq?: (...args: unknown[]) => void;
-    _fbq?: unknown;
+    fbq?: FbqFunction;
+    _fbq?: FbqFunction;
+    __winsorMetaPixelBooted?: boolean;
   }
+}
+
+function ensureMetaPixelLoaded(pixelId: string): boolean {
+  if (typeof window === 'undefined' || !pixelId) return false;
+  if (typeof window.fbq === 'function') return true;
+
+  // Fallback init if the user landed on /admin or /staff first (where <head> skipped init)
+  // and later navigated client-side into the public storefront.
+  const n: FbqFunction = function (...args: unknown[]) {
+    if (n.callMethod) {
+      n.callMethod(...args);
+    } else if (n.queue) {
+      n.queue.push(args);
+    }
+  };
+  if (!window._fbq) window._fbq = n;
+  n.push = n;
+  n.loaded = true;
+  n.version = '2.0';
+  n.queue = [];
+  window.fbq = n;
+
+  const t = document.createElement('script');
+  t.async = true;
+  t.src = 'https://connect.facebook.net/en_US/fbevents.js';
+  const s = document.getElementsByTagName('script')[0];
+  if (s?.parentNode) {
+    s.parentNode.insertBefore(t, s);
+  } else {
+    document.head.appendChild(t);
+  }
+
+  n('init', pixelId);
+  return true;
 }
 
 function MetaPixelRouteTracker() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const hasTrackedInitialRef = useRef(false);
-  const lastUrlRef = useRef<string>('');
-
-  const isInternalPortal =
-    pathname?.startsWith('/admin') || pathname?.startsWith('/staff');
+  const isInternalPortal = INTERNAL_PORTAL_RE.test(pathname || '');
 
   useEffect(() => {
-    if (isInternalPortal) return;
+    if (!META_PIXEL_ID) return;
+
+    if (isInternalPortal) {
+      lastTrackedUrl = '';
+      return;
+    }
 
     const query = searchParams?.toString();
     const currentUrl = query ? `${pathname}?${query}` : pathname || '/';
 
-    // Initial PageView is fired by the inline bootstrap script below (prevents duplicate PageView)
-    if (!hasTrackedInitialRef.current) {
-      hasTrackedInitialRef.current = true;
-      lastUrlRef.current = currentUrl;
+    // On initial storefront load, the <head> base script already called fbq('init') and fbq('track', 'PageView').
+    // Consume that initial boot once so PageView is never double-counted (even under React Strict Mode).
+    if (
+      typeof window !== 'undefined' &&
+      window.__winsorMetaPixelBooted &&
+      !hasConsumedBootPageView
+    ) {
+      hasConsumedBootPageView = true;
+      lastTrackedUrl = currentUrl;
       return;
     }
 
-    if (lastUrlRef.current === currentUrl) return;
-    lastUrlRef.current = currentUrl;
+    if (lastTrackedUrl === currentUrl) return;
+    lastTrackedUrl = currentUrl;
 
-    if (typeof window !== 'undefined' && typeof window.fbq === 'function') {
-      window.fbq('track', 'PageView');
+    if (ensureMetaPixelLoaded(META_PIXEL_ID)) {
+      window.fbq?.('track', 'PageView');
     }
   }, [pathname, searchParams, isInternalPortal]);
 
@@ -48,42 +101,25 @@ function MetaPixelRouteTracker() {
 
 export default function MetaPixel() {
   const pathname = usePathname();
-  const isInternalPortal =
-    pathname?.startsWith('/admin') || pathname?.startsWith('/staff');
+  const isInternalPortal = INTERNAL_PORTAL_RE.test(pathname || '');
 
-  if (isInternalPortal || !META_PIXEL_ID) {
+  if (!META_PIXEL_ID) {
     return null;
   }
 
   return (
     <>
-      <Script
-        id="meta-pixel"
-        strategy="afterInteractive"
-        dangerouslySetInnerHTML={{
-          __html: `
-            !function(f,b,e,v,n,t,s)
-            {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-            n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-            if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-            n.queue=[];t=b.createElement(e);t.async=!0;
-            t.src=v;s=b.getElementsByTagName(e)[0];
-            s.parentNode.insertBefore(t,s)}(window, document,'script',
-            'https://connect.facebook.net/en_US/fbevents.js');
-            fbq('init', '${META_PIXEL_ID}');
-            fbq('track', 'PageView');
-          `,
-        }}
-      />
-      <noscript>
-        <img
-          height="1"
-          width="1"
-          style={{ display: 'none' }}
-          src={`https://www.facebook.com/tr?id=${META_PIXEL_ID}&ev=PageView&noscript=1`}
-          alt=""
-        />
-      </noscript>
+      {!isInternalPortal && (
+        <noscript>
+          <img
+            height="1"
+            width="1"
+            style={{ display: 'none' }}
+            src={`https://www.facebook.com/tr?id=${META_PIXEL_ID}&ev=PageView&noscript=1`}
+            alt=""
+          />
+        </noscript>
+      )}
       <Suspense fallback={null}>
         <MetaPixelRouteTracker />
       </Suspense>
