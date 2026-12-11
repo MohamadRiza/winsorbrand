@@ -8,6 +8,7 @@ import { useCurrency, CURRENCIES, CurrencyOption } from '@/app/context/CurrencyC
 import { SignInButton, UserButton, useUser } from '@clerk/nextjs';
 import { useCart } from '@/app/context/CartContext';
 import CountryFlag from '@/components/CountryFlag';
+import { trackSearch } from '@/lib/metaPixel';
 
 const TOP_LEFT_LINKS = [
   { label: 'Collections', href: '/collections' },
@@ -144,6 +145,20 @@ export default function Navbar() {
       return titleMatch || modelMatch || descMatch || variantMatch;
     }).slice(0, 5)
     : [];
+
+  // Track debounced Meta Pixel Search event in Navbar search
+  const lastTrackedSearchRef = useRef('');
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!searchOpen || q.length < 2) return;
+    const timer = setTimeout(() => {
+      const normalized = q.toLowerCase();
+      if (lastTrackedSearchRef.current === normalized) return;
+      lastTrackedSearchRef.current = normalized;
+      trackSearch(q, filteredProducts.length);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchOpen, filteredProducts.length]);
 
   const [showCurrency, setShowCurrency] = useState(false);
   const [megaVisible, setMegaVisible] = useState(false);

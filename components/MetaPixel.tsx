@@ -2,6 +2,8 @@
 
 import { Suspense, useEffect } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { useUser } from '@clerk/nextjs';
+import { trackCompleteRegistration } from '@/lib/metaPixel';
 
 const META_PIXEL_ID = (process.env.NEXT_PUBLIC_META_PIXEL_ID || '1891893468826684').replace(/[^0-9]/g, '');
 const INTERNAL_PORTAL_RE = /^\/(admin|staff)(\/|$)/;
@@ -63,6 +65,7 @@ function ensureMetaPixelLoaded(pixelId: string): boolean {
 function MetaPixelRouteTracker() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { isLoaded, isSignedIn, user } = useUser();
   const isInternalPortal = INTERNAL_PORTAL_RE.test(pathname || '');
 
   useEffect(() => {
@@ -95,6 +98,21 @@ function MetaPixelRouteTracker() {
       window.fbq?.('track', 'PageView');
     }
   }, [pathname, searchParams, isInternalPortal]);
+
+  // Track CompleteRegistration once when a newly created Clerk user completes sign-up
+  useEffect(() => {
+    if (!META_PIXEL_ID || isInternalPortal || !isLoaded || !isSignedIn || !user?.id || !user.createdAt) {
+      return;
+    }
+    const createdAtMs = new Date(user.createdAt).getTime();
+    if (!Number.isFinite(createdAtMs)) return;
+    const ageMs = Date.now() - createdAtMs;
+    if (ageMs >= 0 && ageMs < 5 * 60 * 1000) {
+      if (ensureMetaPixelLoaded(META_PIXEL_ID)) {
+        trackCompleteRegistration(user.id);
+      }
+    }
+  }, [isLoaded, isSignedIn, user?.id, user?.createdAt, isInternalPortal]);
 
   return null;
 }

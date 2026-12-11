@@ -260,7 +260,7 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
       showWishlistToast({ added: false, title: product.title, image: product.thumbnail?.url, productId: product._id });
     } else {
       updated = [...updated, product._id];
-      showWishlistToast({ added: true, title: product.title, image: product.thumbnail?.url, productId: product._id });
+      showWishlistToast({ added: true, title: product.title, image: product.thumbnail?.url, productId: product._id, price: product.price });
     }
 
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));

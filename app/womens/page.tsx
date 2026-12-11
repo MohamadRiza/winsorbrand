@@ -145,7 +145,7 @@ function WomensCollectionContent() {
       showWishlistToast({ added: false, title: prod?.title, image: prod?.thumbnail?.url, productId });
     } else {
       updated = [...wishlist, productId];
-      showWishlistToast({ added: true, title: prod?.title, image: prod?.thumbnail?.url, productId });
+      showWishlistToast({ added: true, title: prod?.title, image: prod?.thumbnail?.url, productId, price: prod?.price });
     }
     setWishlist(updated);
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));

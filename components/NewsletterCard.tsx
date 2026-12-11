@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import toast from 'react-hot-toast';
+import { trackLead } from '@/lib/metaPixel';
 
 export interface NewsletterCardProps {
   imageSrc?: string;
@@ -99,6 +100,7 @@ export default function NewsletterCard({
         }),
       });
 
+      trackLead('VIP Newsletter');
       toast.success('Thank you for subscribing! Welcome to Winsor VIP.');
       setEmail('');
     } catch {

@@ -7,6 +7,11 @@ import toast from 'react-hot-toast';
 import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
 import { submitKokoCheckoutForm } from '@/lib/kokoClient';
 import {
+  trackCheckoutAuthChoice,
+  trackAddPaymentInfo,
+  trackPurchase,
+} from '@/lib/metaPixel';
+import {
   ClientCouponResult,
   computeCouponTotals,
   normalizeCouponInput,
@@ -232,6 +237,21 @@ export default function GuestCheckoutModal({
       if (!bankTransferConfirmed) { toast.error('Please confirm you have made the bank transfer.'); return; }
       if (!bankReceipt) { toast.error('Please upload your bank transfer receipt.'); return; }
     }
+    const pixelItems = items.map(i => ({
+      id: i.productId,
+      name: i.productTitle,
+      price: i.price,
+      quantity: i.quantity,
+      variant: i.colorVariant,
+      modelNo: i.productModelNo,
+    }));
+    trackAddPaymentInfo({
+      items: pixelItems,
+      value: finalTotal,
+      paymentMethod: payMethod === 'card' ? 'payments_lk' : payMethod,
+      checkoutFlow: checkoutSource || 'guest_buy_now',
+      couponCode: localCoupon?.code || null,
+    });
     setSubmitting(true);
     let isRedirecting = false;
     try {
@@ -386,6 +406,14 @@ export default function GuestCheckoutModal({
         const receiptData = await receiptRes.json();
         if (!receiptData.success) throw new Error(receiptData.error || 'Failed to upload receipt.');
         captureOrderSnapshot(data.data);
+        trackPurchase({
+          orderRef: ref,
+          items: pixelItems,
+          value: data.data?.finalTotal ?? finalTotal,
+          paymentMethod: 'bank_transfer',
+          checkoutFlow: checkoutSource || 'guest_buy_now',
+          couponCode: data.data?.couponCode || localCoupon?.code || null,
+        });
         if (onOrderSuccess) onOrderSuccess(ref, form.name.trim());
         setStep('success');
         toast.success('Order placed! We will verify your bank transfer within 24 hours.');
@@ -800,7 +828,25 @@ export default function GuestCheckoutModal({
 
                 {/* Sign In option */}
                 <SignInButton mode="modal">
-                  <button className="gcm-btn-primary" onClick={onClose}>
+                  <button
+                    className="gcm-btn-primary"
+                    onClick={() => {
+                      trackCheckoutAuthChoice({
+                        choice: 'sign_in_register',
+                        items: items.map(i => ({
+                          id: i.productId,
+                          name: i.productTitle,
+                          price: i.price,
+                          quantity: i.quantity,
+                          variant: i.colorVariant,
+                          modelNo: i.productModelNo,
+                        })),
+                        value: finalTotal,
+                        checkoutSource,
+                      });
+                      onClose();
+                    }}
+                  >
                     <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3" />
@@ -813,7 +859,25 @@ export default function GuestCheckoutModal({
                 <div className="gcm-divider">or</div>
 
                 {/* Guest option */}
-                <button className="gcm-btn-outline" onClick={() => setStep('form')}>
+                <button
+                  className="gcm-btn-outline"
+                  onClick={() => {
+                    trackCheckoutAuthChoice({
+                      choice: 'continue_as_guest',
+                      items: items.map(i => ({
+                        id: i.productId,
+                        name: i.productTitle,
+                        price: i.price,
+                        quantity: i.quantity,
+                        variant: i.colorVariant,
+                        modelNo: i.productModelNo,
+                      })),
+                      value: finalTotal,
+                      checkoutSource,
+                    });
+                    setStep('form');
+                  }}
+                >
                   <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <circle cx="12" cy="8" r="4" /><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />

@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import toast, { Toaster, Toast, resolveValue } from 'react-hot-toast';
+import { trackAddToWishlist } from '@/lib/metaPixel';
 
 export interface CartToastOptions {
   title: string;
@@ -15,6 +16,7 @@ export interface WishlistToastOptions {
   title?: string;
   image?: string;
   productId?: string;
+  price?: number;
 }
 
 interface AtelierShellProps {
@@ -303,9 +305,17 @@ export function showCartToast({ title, variant, image }: CartToastOptions) {
   );
 }
 
-export function showWishlistToast({ added, title, image, productId }: WishlistToastOptions) {
+export function showWishlistToast({ added, title, image, productId, price }: WishlistToastOptions) {
   const watchName = title || 'Curated Timepiece';
   const instanceKey = Date.now();
+
+  if (added && productId) {
+    trackAddToWishlist({
+      id: productId,
+      name: watchName,
+      price,
+    });
+  }
 
   toast.custom(
     (t) => (

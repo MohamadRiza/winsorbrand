@@ -12,6 +12,11 @@ import WinsorLoader from '@/components/WinsorLoader';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
 import { submitKokoCheckoutForm } from '@/lib/kokoClient';
 import {
+  trackInitiateCheckout,
+  trackAddPaymentInfo,
+  trackPurchase,
+} from '@/lib/metaPixel';
+import {
   ClientCouponResult,
   computeCouponTotals,
   normalizeCouponInput,
@@ -383,6 +388,21 @@ export default function CartPage() {
       return;
     }
 
+    trackInitiateCheckout({
+      items: selectedItemsList.map(item => ({
+        id: item.productId,
+        name: item.product?.title,
+        price: item.product?.price || 0,
+        quantity: item.quantity,
+        variant: item.colorVariant,
+        modelNo: item.product?.modelNo,
+      })),
+      value: selectedFinalTotal,
+      checkoutFlow: 'cart',
+      userType: isSignedIn ? 'signed_in' : 'guest',
+      couponCode: appliedCoupon?.code || null,
+    });
+
     if (!isSignedIn) {
       // Open guest checkout modal instead of blocking
       setShowGuestCheckoutModal(true);
@@ -411,6 +431,22 @@ export default function CartPage() {
         return;
       }
     }
+
+    const pixelItems = selectedItemsList.map(item => ({
+      id: item.productId,
+      name: item.product?.title,
+      price: item.product?.price || 0,
+      quantity: item.quantity,
+      variant: item.colorVariant,
+      modelNo: item.product?.modelNo,
+    }));
+    trackAddPaymentInfo({
+      items: pixelItems,
+      value: selectedFinalTotal,
+      paymentMethod: paymentMethod === 'card' ? 'payments_lk' : paymentMethod,
+      checkoutFlow: 'cart',
+      couponCode: appliedCoupon?.code || null,
+    });
 
     setPaymentProcessing(true);
     let isRedirecting = false;
@@ -593,6 +629,15 @@ export default function CartPage() {
         if (!receiptData.success) {
           throw new Error(receiptData.error || 'Failed to upload payment receipt.');
         }
+
+        trackPurchase({
+          orderRef: ref,
+          items: pixelItems,
+          value: selectedFinalTotal,
+          paymentMethod: 'bank_transfer',
+          checkoutFlow: 'cart',
+          couponCode: appliedCoupon?.code || null,
+        });
 
         await clearCart();
         setAppliedCoupon(null);

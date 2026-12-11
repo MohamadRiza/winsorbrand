@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 import dynamic from 'next/dynamic';
 import WinsorLoader from '@/components/WinsorLoader';
 import RetailersHeroTypewriter from './RetailersHeroTypewriter';
+import { trackFindLocation } from '@/lib/metaPixel';
 
 const RetailersMap = dynamic(() => import('@/components/RetailersMap'), { ssr: false });
 
@@ -164,6 +165,7 @@ export default function StoreLocatorPage() {
   };
 
   const handleConfirmGPS = () => {
+    trackFindLocation({ action: 'gps_search', locationName: 'Nearest Winsor Boutique' });
     setShowGPSModal(false);
     setGpsLoading(true);
 
@@ -1323,7 +1325,14 @@ export default function StoreLocatorPage() {
                                     Call
                                   </a>
                                 )}
-                                <a href={r.googleMapsLink} target="_blank" rel="noopener noreferrer" className="card-action-link" title="Open Google Maps Directions">
+                                <a
+                                  href={r.googleMapsLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => trackFindLocation({ action: 'google_maps_directions', locationName: r.name, city: r.city })}
+                                  className="card-action-link"
+                                  title="Open Google Maps Directions"
+                                >
                                   <svg width="9.5" height="9.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="3 11 22 2 13 21 11 13 3 11" /></svg>
                                   Directions
                                 </a>
@@ -1428,7 +1437,19 @@ export default function StoreLocatorPage() {
                         Call Showroom
                       </a>
                     )}
-                    <a href={selectedBoutique.googleMapsLink} target="_blank" rel="noopener noreferrer" className="highlight-action-btn">
+                    <a
+                      href={selectedBoutique.googleMapsLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        trackFindLocation({
+                          action: 'google_maps_directions',
+                          locationName: selectedBoutique.name,
+                          city: selectedBoutique.city,
+                        })
+                      }
+                      className="highlight-action-btn"
+                    >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="3 11 22 2 13 21 11 13 3 11" /></svg>
                       Directions
                     </a>

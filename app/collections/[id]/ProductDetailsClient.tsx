@@ -12,6 +12,12 @@ import GuestCheckoutModal from '@/components/Checkout/GuestCheckoutModal';
 import BuyNowModal from '@/components/Checkout/BuyNowModal';
 import AmbientVideoPlayer from '@/components/Video/AmbientVideoPlayer';
 import WinsorLoader from '@/components/WinsorLoader';
+import {
+  trackViewContent,
+  trackBuyNowClick,
+  trackInitiateCheckout,
+  trackContact,
+} from '@/lib/metaPixel';
 
 interface ProductDetailsClientProps {
   id: string;
@@ -396,6 +402,23 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
     loadSuggestions();
   }, [product]);
 
+  // Track Meta Pixel ViewContent once per loaded product
+  const lastTrackedProductIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!product?._id) return;
+    if (lastTrackedProductIdRef.current === product._id) return;
+    lastTrackedProductIdRef.current = product._id;
+
+    trackViewContent({
+      id: product._id,
+      name: product.title,
+      category: getProductGender(product),
+      price: product.price,
+      modelNo: product.modelNo,
+      variant: selectedVariant?.colorName || product.colorVariants?.[0]?.colorName,
+    });
+  }, [product]);
+
   // Add to Cart
   const handleAddToCart = () => {
     if (!product) return;
@@ -406,6 +429,38 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
   // Buy Now — auth-aware
   const handleBuyNow = async () => {
     if (!product) return;
+
+    const userType: 'signed_in' | 'guest' = isSignedIn ? 'signed_in' : 'guest';
+    const variantName = selectedVariant?.colorName || undefined;
+    const productCategory = getProductGender(product);
+
+    trackBuyNowClick({
+      id: product._id!,
+      name: product.title,
+      category: productCategory,
+      price: product.price,
+      quantity: 1,
+      variant: variantName,
+      modelNo: product.modelNo,
+      userType,
+    });
+
+    trackInitiateCheckout({
+      items: [
+        {
+          id: product._id!,
+          name: product.title,
+          category: productCategory,
+          price: product.price,
+          quantity: 1,
+          variant: variantName,
+          modelNo: product.modelNo,
+        },
+      ],
+      value: product.price,
+      checkoutFlow: 'buy_now',
+      userType,
+    });
 
     if (!isSignedIn) {
       // Guest flow — open guest checkout modal
@@ -2248,6 +2303,14 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
                   href={whatsappContactUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() =>
+                    trackContact({
+                      channel: 'whatsapp',
+                      contentName: product.title,
+                      productId: product._id,
+                      price: product.price,
+                    })
+                  }
                   aria-label="Inquire via WhatsApp (+94 77 071 6212)"
                   className="pdp-btn-whatsapp group"
                 >
@@ -3202,6 +3265,14 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
               href={whatsappContactUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() =>
+                trackContact({
+                  channel: 'whatsapp',
+                  contentName: product.title,
+                  productId: product._id,
+                  price: product.price,
+                })
+              }
               aria-label="Inquire via WhatsApp (+94 77 071 6212)"
               className="pdp-sticky-btn pdp-sticky-wa"
             >

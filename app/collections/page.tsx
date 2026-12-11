@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCurrency } from '@/app/context/CurrencyContext';
@@ -9,6 +9,7 @@ import { showWishlistToast } from '@/components/WinsorToaster';
 import NewsletterCard from '@/components/NewsletterCard';
 import ProductCardSkeletonGrid from '@/components/ProductCardSkeletonGrid';
 import { IProduct, IGiftCategory, CollectionSection } from '@/types';
+import { trackSearch } from '@/lib/metaPixel';
 
 // Constants for Collection Sections
 const SECTIONS: { key: CollectionSection; label: string }[] = [
@@ -274,7 +275,7 @@ export default function CollectionsPage() {
       showWishlistToast({ added: false, title: prod?.title, image: prod?.thumbnail?.url, productId });
     } else {
       updated = [...wishlist, productId];
-      showWishlistToast({ added: true, title: prod?.title, image: prod?.thumbnail?.url, productId });
+      showWishlistToast({ added: true, title: prod?.title, image: prod?.thumbnail?.url, productId, price: prod?.price });
     }
     setWishlist(updated);
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
@@ -324,6 +325,20 @@ export default function CollectionsPage() {
 
     return result;
   }, [products, searchQuery, selectedGender, selectedSection, selectedGift, priceSort]);
+
+  // Track debounced Meta Pixel Search event on Collections search input
+  const lastTrackedSearchRef = useRef('');
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) return;
+    const timer = setTimeout(() => {
+      const normalized = q.toLowerCase();
+      if (lastTrackedSearchRef.current === normalized) return;
+      lastTrackedSearchRef.current = normalized;
+      trackSearch(q, filteredProducts.length);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [searchQuery, filteredProducts.length]);
 
   // Reset all filters
   const resetFilters = () => {

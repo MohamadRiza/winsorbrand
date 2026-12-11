@@ -5,6 +5,7 @@ import { useUser } from '@clerk/nextjs';
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile';
 import toast from 'react-hot-toast';
 import CareHeroTypewriter from './CareHeroTypewriter';
+import { trackContact } from '@/lib/metaPixel';
 
 const DIAL_CODES = [
   { code: '+94', label: 'LK (+94)' },
@@ -219,6 +220,10 @@ export default function CustomerCarePage() {
       const data = await res.json();
 
       if (res.ok && data.success) {
+        trackContact({
+          channel: 'customer_care_form',
+          contentName: subject.trim() || 'Customer Care Inquiry',
+        });
         setSuccess(true);
         setFormData(prev => ({
           ...prev,

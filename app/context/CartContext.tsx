@@ -5,6 +5,7 @@ import { useUser } from '@clerk/nextjs';
 import { IProduct } from '@/types';
 import { toast } from 'react-hot-toast';
 import { showCartToast } from '@/components/WinsorToaster';
+import { trackAddToCart } from '@/lib/metaPixel';
 
 export interface CartItem {
   productId: string;
@@ -361,6 +362,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
     // 1. Immediately persist synchronously (0ms) - ensures localStorage & state are written BEFORE any user navigation
     persistCart(updated);
+
+    // Track Meta Pixel AddToCart across all storefront pages (PDP, collection cards, suggestions)
+    trackAddToCart({
+      id: productId,
+      name: resolvedProduct?.title,
+      price: resolvedProduct?.price,
+      quantity,
+      variant: colorVariant || undefined,
+      modelNo: resolvedProduct?.modelNo || undefined,
+    });
 
     // 2. Show custom luxury toast notification with shared WinsorToaster helper
     showCartToast({

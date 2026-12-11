@@ -8,6 +8,7 @@ import { toast } from 'react-hot-toast';
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile';
 import Navbar from '@/components/Navbar/Navbar';
 import WinsorLoader from '@/components/WinsorLoader';
+import { trackSubmitApplication } from '@/lib/metaPixel';
 
 interface Vacancy {
   _id: string;
@@ -212,6 +213,7 @@ export default function JobDetailsClient({ id }: { id: string }) {
         throw new Error(resJson.error || 'Failed to submit application.');
       }
 
+      trackSubmitApplication(vacancy?.title || 'Selected Position', id);
       toast.success('Application submitted successfully!', { id: loadToast });
       setSuccessData({
         referenceId: resJson.referenceId,

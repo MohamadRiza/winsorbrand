@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
 import { submitKokoCheckoutForm } from '@/lib/kokoClient';
+import { trackAddPaymentInfo, trackPurchase } from '@/lib/metaPixel';
 
 export interface BuyNowItem {
   productId: string;
@@ -103,6 +104,20 @@ export default function BuyNowModal({
       if (!bankTransferConfirmed) { toast.error('Please confirm you have made the bank transfer.'); return; }
       if (!bankReceipt) { toast.error('Please upload your bank transfer receipt.'); return; }
     }
+    const pixelItems = [{
+      id: item.productId,
+      name: item.productTitle,
+      price: item.price,
+      quantity: item.quantity,
+      variant: item.colorVariant,
+      modelNo: item.productModelNo,
+    }];
+    trackAddPaymentInfo({
+      items: pixelItems,
+      value: subtotal,
+      paymentMethod: payMethod === 'card' ? 'payments_lk' : payMethod,
+      checkoutFlow: 'buy_now',
+    });
     setSubmitting(true);
     let isRedirecting = false;
     try {
@@ -244,6 +259,13 @@ export default function BuyNowModal({
         setBankReceiptUploading(false);
         const receiptData = await receiptRes.json();
         if (!receiptData.success) throw new Error(receiptData.error || 'Failed to upload receipt.');
+        trackPurchase({
+          orderRef: ref,
+          items: pixelItems,
+          value: subtotal,
+          paymentMethod: 'bank_transfer',
+          checkoutFlow: 'buy_now',
+        });
         if (onOrderSuccess) onOrderSuccess(ref);
         setStep('success');
         toast.success('Order placed! We will verify your bank transfer within 24 hours.');

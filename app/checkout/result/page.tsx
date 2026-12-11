@@ -9,6 +9,7 @@ import WinsorLoader from '@/components/WinsorLoader';
 import { useCart } from '@/app/context/CartContext';
 import { useCurrency } from '@/app/context/CurrencyContext';
 import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
+import { trackPurchase } from '@/lib/metaPixel';
 
 interface VerifiedOrderItem {
   productId?: string;
@@ -177,6 +178,25 @@ function CheckoutResultContent() {
         if (payload.state === 'paid' && payload.order) {
           const verifiedOrder: VerifiedOrder = payload.order;
           setOutcome({ state: 'paid', order: verifiedOrder });
+
+          trackPurchase({
+            orderRef: verifiedOrder.orderRef,
+            items: (verifiedOrder.items || []).map((item) => ({
+              id: item.productId || item.productModelNo || item.productTitle,
+              name: item.productTitle,
+              price: item.price,
+              quantity: item.quantity,
+              variant: item.colorVariant,
+              modelNo: item.productModelNo,
+            })),
+            value: verifiedOrder.finalTotal,
+            paymentMethod:
+              verifiedOrder.paymentMethod === 'koko' || isKokoProvider
+                ? 'koko'
+                : 'payments_lk',
+            checkoutFlow: verifiedOrder.checkoutSource,
+            couponCode: verifiedOrder.couponCode,
+          });
 
           if (
             !cartClearedRef.current &&
