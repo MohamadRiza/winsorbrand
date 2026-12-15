@@ -10,6 +10,7 @@ const WatchShowcase = () => {
   const videoSpaceRef = useRef<HTMLVideoElement>(null);
   const badgeRef = useRef<HTMLDivElement>(null);
   const [pieceCount, setPieceCount] = useState(1);
+  const [videosReady, setVideosReady] = useState(false);
 
   useEffect(() => {
     const el = badgeRef.current;
@@ -63,37 +64,44 @@ const WatchShowcase = () => {
   }, []);
 
   useEffect(() => {
-    // Explicitly enforce muted property for strict browser autoplay compliance
-    const v1 = video360Ref.current;
-    const v2 = videoSpaceRef.current;
-
-    [v1, v2].forEach(v => {
-      if (v) {
-        v.defaultMuted = true;
-        v.muted = true;
-        v.play().catch(() => { });
-      }
-    });
-
     const el = sectionRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          v1?.play().catch(() => { });
-          v2?.play().catch(() => { });
+          setVideosReady(true);
+          const v1 = video360Ref.current;
+          const v2 = videoSpaceRef.current;
+          [v1, v2].forEach((v) => {
+            if (v) {
+              v.defaultMuted = true;
+              v.muted = true;
+              v.play().catch(() => {});
+            }
+          });
         } else {
-          v1?.pause();
-          v2?.pause();
+          video360Ref.current?.pause();
+          videoSpaceRef.current?.pause();
         }
       },
-      { rootMargin: '150px', threshold: 0.05 }
+      { rootMargin: '300px 0px', threshold: 0.01 }
     );
 
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!videosReady) return;
+    [video360Ref.current, videoSpaceRef.current].forEach((v) => {
+      if (v) {
+        v.defaultMuted = true;
+        v.muted = true;
+        v.play().catch(() => {});
+      }
+    });
+  }, [videosReady]);
 
   return (
     <section ref={sectionRef} className="py-12 sm:py-16 lg:py-24" style={{ background: '#F8F7F4', color: '#141414' }}>
@@ -117,14 +125,14 @@ const WatchShowcase = () => {
             </span>
             <video
               ref={video360Ref}
-              autoPlay
+              autoPlay={videosReady}
               loop
               muted
               playsInline
-              preload="metadata"
+              preload="none"
               title="Winsor Royal Steel 360 Degree Rotating View"
-              className="aspect-[4/5] w-full object-cover rounded-lg transition-transform duration-700 hover:scale-[1.03]"
-              src="/watch360rotate.webm"
+              className="aspect-[4/5] w-full object-cover rounded-lg bg-[#f3f1ec] transition-transform duration-700 hover:scale-[1.03]"
+              src={videosReady ? "/watch360rotate.webm" : undefined}
             />
             <div className="mt-5 space-y-1">
               <h3 className="text-sm font-medium tracking-[0.08em] uppercase transition-colors duration-300 group-hover:text-[#8B6914]" style={{ color: '#141414' }}>
@@ -141,14 +149,14 @@ const WatchShowcase = () => {
         <div className="overflow-hidden rounded-xl border border-black/[0.08] shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
           <video
             ref={videoSpaceRef}
-            autoPlay
+            autoPlay={videosReady}
             loop
             muted
             playsInline
-            preload="metadata"
+            preload="none"
             title="Winsor Craftsmanship Showcase"
-            className="aspect-[4/3] h-full max-h-[720px] w-full object-cover transition-transform duration-700 hover:scale-[1.02] sm:aspect-auto"
-            src="/winsor_video.webm"
+            className="aspect-[4/3] h-full max-h-[720px] w-full object-cover bg-[#141210] transition-transform duration-700 hover:scale-[1.02] sm:aspect-auto"
+            src={videosReady ? "/winsor_video.webm" : undefined}
           />
         </div>
       </div>

@@ -34,22 +34,22 @@ interface GiftProduct {
 
 // ── Fallback backgrounds (used only if a category has no heroBackground) ──
 const FALLBACK_BACKGROUNDS = [
-  '/hero_bg_marble.jpg',
+  '/hero_bg_marble.webp',
   '/category_HomeS/classic_bg.webp',
 ];
 
 const OCCASION_BACKGROUNDS: Record<string, string> = {
-  'eid': '/gift_categories/eid.png',
+  'eid': '/gift_categories/eid.webp',
   'new-year': '/gift_categories/new_year.webp',
-  'valentines-day': "/gift_categories/valentines_day.png",
-  'christmas': '/gift_categories/xmass1.jpg',
-  'graduation': '/gift_categories/Graduation.png',
+  'valentines-day': '/gift_categories/valentines_day.webp',
+  'christmas': '/gift_categories/xmass1.webp',
+  'graduation': '/gift_categories/Graduation.webp',
   'womens-day': '/gift_categories/womens_day.avif',
-  'easter-sunday': '/gift_categories/Easter_sunday.png',
-  'mothers-day': '/gift_categories/mothers_day.png',
-  'fathers-day': '/gift_categories/fathers_day.png',
-  'thai-pongal': '/gift_categories/taippongal.png',
-  'sinhala-tamil-new-year': '/gift_categories/sinhala_tamil_new_year.jpg',
+  'easter-sunday': '/gift_categories/Easter_sunday.webp',
+  'mothers-day': '/gift_categories/mothers_day.webp',
+  'fathers-day': '/gift_categories/fathers_day.webp',
+  'thai-pongal': '/gift_categories/taippongal.webp',
+  'sinhala-tamil-new-year': '/gift_categories/sinhala_tamil_new_year.webp',
 };
 
 // ── Winsor Watch Craftsmanship Highlights ─────────────────────────────────
@@ -327,6 +327,7 @@ function HeroStage({
   categoryLabel,
   categoryTagline,
   categorySlug,
+  showParticles,
 }: {
   background: string;
   products: GiftProduct[];
@@ -335,6 +336,7 @@ function HeroStage({
   categoryLabel: string;
   categoryTagline?: string;
   categorySlug: string;
+  showParticles: boolean;
 }) {
   const dragStartX = useRef<number | null>(null);
   const [direction, setDirection] = useState<1 | -1>(1);
@@ -430,27 +432,45 @@ function HeroStage({
         style={{
           position: 'absolute',
           inset: 0,
-          backgroundImage: bg1 ? `url(${bg1})` : 'none',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
           opacity: showBg2 ? 0 : 1,
           transition: 'opacity 1.2s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
           zIndex: 0,
         }}
-      />
+      >
+        {bg1 && (
+          <Image
+            src={bg1}
+            alt=""
+            fill
+            sizes="(max-width: 1023px) 100vw, 50vw"
+            quality={75}
+            loading="lazy"
+            style={{ objectFit: 'cover', objectPosition: 'center' }}
+          />
+        )}
+      </div>
       {/* Background Layer 2 */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          backgroundImage: bg2 ? `url(${bg2})` : 'none',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          opacity: showBg2 ? 1 : 0,
-          transition: 'opacity 1.2s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
-          zIndex: 0,
-        }}
-      />
+      {bg2 && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            opacity: showBg2 ? 1 : 0,
+            transition: 'opacity 1.2s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+            zIndex: 0,
+          }}
+        >
+          <Image
+            src={bg2}
+            alt=""
+            fill
+            sizes="(max-width: 1023px) 100vw, 50vw"
+            quality={75}
+            loading="lazy"
+            style={{ objectFit: 'cover', objectPosition: 'center' }}
+          />
+        </div>
+      )}
 
       {/* Soft vignette + dark overlay so text + watch read clearly on any image */}
       <div
@@ -476,8 +496,8 @@ function HeroStage({
         }}
       />
 
-      {/* Occasion Particle Effects Vibe overlay */}
-      <OccasionVibe slug={categorySlug} />
+      {/* Occasion Particle Effects Vibe overlay — active only while in view */}
+      {showParticles && <OccasionVibe slug={categorySlug} />}
 
       {/* Giant ghost word — Rolex Oyster vibe */}
       <div
@@ -554,9 +574,9 @@ function HeroStage({
               src={active.heroImage?.url || active.thumbnail?.url || (typeof active.thumbnail === 'string' ? active.thumbnail : '') || '/placeholder.png'}
               alt={active.title || 'Winsor Timepiece'}
               fill
-              sizes="(max-width: 768px) 80vw, 360px"
+              sizes="(max-width: 768px) 60vw, 320px"
               style={{ objectFit: 'contain' }}
-              priority
+              loading="lazy"
             />
           </div>
         )}
@@ -751,9 +771,47 @@ export default function GiftSection() {
   const [loadingCats, setLoadingCats] = useState(true);
   const [loadingProds, setLoadingProds] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isNearViewport, setIsNearViewport] = useState(false);
+  const [isInView, setIsInView] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
 
-  // Fetch categories
+  // Defer GiftSection API calls & particles until visitor scrolls toward it
   useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsNearViewport(true);
+      setIsInView(true);
+      return;
+    }
+
+    const prefetchObs = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setIsNearViewport(true);
+          prefetchObs.disconnect();
+        }
+      },
+      { rootMargin: '650px 0px', threshold: 0.01 }
+    );
+    prefetchObs.observe(el);
+
+    const viewObs = new IntersectionObserver(
+      ([entry]) => {
+        setIsInView(Boolean(entry?.isIntersecting));
+      },
+      { rootMargin: '100px 0px', threshold: 0.01 }
+    );
+    viewObs.observe(el);
+
+    return () => {
+      prefetchObs.disconnect();
+      viewObs.disconnect();
+    };
+  }, []);
+
+  // Fetch categories once near viewport
+  useEffect(() => {
+    if (!isNearViewport) return;
     const fetchCats = async () => {
       setLoadingCats(true);
       try {
@@ -774,7 +832,7 @@ export default function GiftSection() {
       }
     };
     fetchCats();
-  }, []);
+  }, [isNearViewport]);
 
   // Fetch products for active category
   useEffect(() => {
@@ -856,7 +914,7 @@ export default function GiftSection() {
   }, [activeCat]);
 
   return (
-    <section style={{ background: '#ffffff' }}>
+    <section ref={sectionRef} style={{ background: '#ffffff' }}>
       <style>{`
         @keyframes hero-watch-from-right {
           from { opacity: 0; transform: translateX(60px) scale(0.96); }
@@ -1303,6 +1361,7 @@ export default function GiftSection() {
               categoryLabel={activeCat.label}
               categoryTagline={`Gift Ideas for ${activeCat.label}`}
               categorySlug={activeCat.slug}
+              showParticles={isInView}
             />
           )}
 

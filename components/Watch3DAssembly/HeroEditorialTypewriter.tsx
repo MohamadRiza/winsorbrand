@@ -264,21 +264,19 @@ export default function HeroEditorialTypewriter({
 
   const headingStyle = {
     fontFamily: "'Cormorant Garamond', serif",
-    fontSize: isMobile ? '21px' : '58px',
     lineHeight: 1.12,
     letterSpacing: '-0.01em',
     color: headingColor,
     textShadow: isDarkSlide ? '0 2px 24px rgba(0, 0, 0, 0.45)' : 'none',
     '--wn-caret-bg': caretBg,
     '--wn-caret-glow': caretGlow,
-    '--wn-caret-w': isMobile ? '1.25px' : '2px',
   } as React.CSSProperties;
 
   const semanticLabel = `${phrase.line1} ${phrase.line2} ${phrase.accent}`;
   const HeadingTag = asHeading;
 
   return (
-    <HeadingTag className="mb-3 font-normal relative" style={headingStyle}>
+    <HeadingTag className="wn-hero-heading mb-3 font-normal relative" style={headingStyle}>
       {/* Semantic full headline for accessibility & SEO while visual text animates */}
       <span className="sr-only">{semanticLabel}</span>
 

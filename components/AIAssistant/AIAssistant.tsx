@@ -1016,13 +1016,16 @@ export default function AIAssistant() {
             boxShadow: '0 4px 12px rgba(139, 105, 20, 0.25)',
             display: 'inline-flex',
           }}>
-            <Image
-              src="/winsi_dp.jpg"
-              alt="Winsi AI"
-              fill
-              sizes="38px"
-              style={{ objectFit: 'cover' }}
-            />
+            {(isMenuOpen || isOpen) && (
+              <Image
+                src="/winsi_dp.jpg"
+                alt="Winsi AI"
+                fill
+                sizes="38px"
+                loading="lazy"
+                style={{ objectFit: 'cover' }}
+              />
+            )}
             <span style={{
               position: 'absolute',
               bottom: '0px',
@@ -1102,9 +1105,13 @@ export default function AIAssistant() {
 
         {/* Festive Crimson Santa Hat — active Dec 1st 12:01 AM through Dec 31st 11:59:59 PM */}
         {isDecemberFestive && (
-          <img
+          <Image
             src="/santa_hat.png"
             alt=""
+            width={96}
+            height={96}
+            sizes="96px"
+            loading="lazy"
             aria-hidden="true"
             data-testid="winsi-santa-hat"
             className="ai-santa-hat"

@@ -53,7 +53,7 @@ export default function WinsorLoader({
         alignItems: 'center',
         justifyContent: 'center',
         width: '100%',
-        minHeight: fullScreen ? '78vh' : undefined,
+        minHeight: fullScreen ? '100vh' : undefined,
         padding: fullScreen ? '48px 20px' : `${cfg.padY}px 20px`,
         background: fullScreen ? (isDark ? '#0D0B08' : '#FFFFFF') : 'transparent',
         fontFamily: "'Jost', sans-serif",

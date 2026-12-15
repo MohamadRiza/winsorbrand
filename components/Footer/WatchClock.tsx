@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useRef } from 'react';
+import Image from 'next/image';
 import { useCurrency } from '@/app/context/CurrencyContext';
 
 function formatLocationLabel(tz: string, city?: string, countryCode?: string): string {
@@ -76,25 +77,35 @@ function getTimezoneOffsetMs(timeZone: string): number {
 export default function WatchClock({ size }: { size?: number }) {
   const { geoInfo } = useCurrency();
   const [mounted, setMounted] = useState(false);
-  const [locationName, setLocationName] = useState('LOCAL');
+  const [isVisible, setIsVisible] = useState(false);
 
-  // Offset in milliseconds between UTC and the visitor's local timezone
+  const containerRef = useRef<HTMLDivElement>(null);
   const offsetMsRef = useRef<number>(0);
   const activeTzRef = useRef<string>('Asia/Colombo');
+  const locationNameRef = useRef<string>('LOCAL');
 
-  const [time, setTime] = useState<{
-    hourDeg: number;
-    minDeg: number;
-    secDeg: number;
-    day: number;
-    timeStr: string;
-  }>({
-    hourDeg: 305,
-    minDeg: 60,
-    secDeg: 210,
-    day: 5,
-    timeStr: '10:10:35 AM'
-  });
+  const hourRef = useRef<HTMLImageElement>(null);
+  const minRef = useRef<HTMLImageElement>(null);
+  const secRef = useRef<HTMLImageElement>(null);
+  const dayRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
+
+  // Only animate the footer clock when it is near or inside the viewport
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsVisible(Boolean(entry?.isIntersecting));
+      },
+      { rootMargin: '200px 0px', threshold: 0.01 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Keep target timezone and label in sync with geo detection
   useEffect(() => {
@@ -103,8 +114,7 @@ export default function WatchClock({ size }: { size?: number }) {
     const targetTz = geoInfo?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Colombo';
     activeTzRef.current = targetTz;
     offsetMsRef.current = getTimezoneOffsetMs(targetTz);
-
-    setLocationName(formatLocationLabel(targetTz, geoInfo?.city, geoInfo?.countryCode));
+    locationNameRef.current = formatLocationLabel(targetTz, geoInfo?.city, geoInfo?.countryCode);
 
     // Refresh offset periodically (every minute) to guard against DST edge transitions
     const tzInterval = setInterval(() => {
@@ -114,9 +124,13 @@ export default function WatchClock({ size }: { size?: number }) {
     return () => clearInterval(tzInterval);
   }, [geoInfo]);
 
-  // High-performance 60fps animation loop for watch hands and precision date
+  // Direct-DOM 60fps sweep ONLY while visible (zero React re-renders per frame)
   useEffect(() => {
+    if (!isVisible) return;
+
     let animId: number;
+    let lastSecondText = '';
+    let lastDayText = '';
 
     const updateTime = () => {
       const nowUtc = Date.now();
@@ -127,36 +141,39 @@ export default function WatchClock({ size }: { size?: number }) {
       const m = targetDate.getUTCMinutes() + s / 60;
       const h = (targetDate.getUTCHours() % 12) + m / 60;
 
-      const secDeg = s * 6;
-      const minDeg = m * 6;
-      const hourDeg = h * 30;
+      if (secRef.current) secRef.current.style.transform = `rotate(${s * 6}deg)`;
+      if (minRef.current) minRef.current.style.transform = `rotate(${m * 6}deg)`;
+      if (hourRef.current) hourRef.current.style.transform = `rotate(${h * 30}deg)`;
 
-      // Exact 12-hour local digital readout
+      const dayText = String(targetDate.getUTCDate());
+      if (dayRef.current && dayText !== lastDayText) {
+        lastDayText = dayText;
+        dayRef.current.textContent = dayText;
+      }
+
       const rawHours = targetDate.getUTCHours();
       const hour12 = rawHours % 12 || 12;
       const ampm = rawHours >= 12 ? 'PM' : 'AM';
       const pad = (n: number) => (n < 10 ? '0' + n : String(n));
-      const timeStr = `${pad(hour12)}:${pad(targetDate.getUTCMinutes())}:${pad(targetDate.getUTCSeconds())} ${ampm}`;
+      const nextCaption = `${pad(hour12)}:${pad(targetDate.getUTCMinutes())}:${pad(targetDate.getUTCSeconds())} ${ampm} • ${locationNameRef.current}`;
 
-      setTime({
-        hourDeg,
-        minDeg,
-        secDeg,
-        day: targetDate.getUTCDate(),
-        timeStr,
-      });
+      if (captionRef.current && nextCaption !== lastSecondText) {
+        lastSecondText = nextCaption;
+        captionRef.current.textContent = nextCaption;
+      }
 
       animId = requestAnimationFrame(updateTime);
     };
 
     animId = requestAnimationFrame(updateTime);
     return () => cancelAnimationFrame(animId);
-  }, []);
+  }, [isVisible]);
 
   const customStyle = size ? ({ '--clock-size': `${size}px` } as React.CSSProperties) : undefined;
 
   return (
     <div
+      ref={containerRef}
       className="winsor-watch-clock-widget"
       style={{
         display: 'flex',
@@ -182,23 +199,22 @@ export default function WatchClock({ size }: { size?: number }) {
         }}
       >
         {/* Red Sunray Dial Face & Bezel */}
-        <img
+        <Image
           src="/clock/red/watch_dial.png"
           alt="Winsor Precision Dial"
+          fill
+          sizes="180px"
+          loading="lazy"
           style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
             objectFit: 'contain',
             display: 'block'
           }}
-          loading="eager"
         />
 
         {/* Date Window Overlay (Authentic 3 o'clock position, reflects visitor's exact local date worldwide) */}
         {mounted && (
           <div
+            ref={dayRef}
             style={{
               position: 'absolute',
               left: '72.5%',
@@ -220,14 +236,17 @@ export default function WatchClock({ size }: { size?: number }) {
               zIndex: 1
             }}
           >
-            {time.day}
+            5
           </div>
         )}
 
         {/* Gold Arrow Hour Hand */}
         <img
+          ref={hourRef}
           src="/clock/red/watch_hour.png"
           alt=""
+          loading="lazy"
+          decoding="async"
           style={{
             position: 'absolute',
             inset: 0,
@@ -235,7 +254,7 @@ export default function WatchClock({ size }: { size?: number }) {
             height: '100%',
             objectFit: 'contain',
             display: 'block',
-            transform: `rotate(${time.hourDeg}deg)`,
+            transform: 'rotate(305deg)',
             transformOrigin: '50% 50%',
             filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.28))',
             willChange: 'transform'
@@ -244,8 +263,11 @@ export default function WatchClock({ size }: { size?: number }) {
 
         {/* Gold Sword Minute Hand */}
         <img
+          ref={minRef}
           src="/clock/red/watch_minute.png"
           alt=""
+          loading="lazy"
+          decoding="async"
           style={{
             position: 'absolute',
             inset: 0,
@@ -253,7 +275,7 @@ export default function WatchClock({ size }: { size?: number }) {
             height: '100%',
             objectFit: 'contain',
             display: 'block',
-            transform: `rotate(${time.minDeg}deg)`,
+            transform: 'rotate(60deg)',
             transformOrigin: '50% 50%',
             filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.32))',
             willChange: 'transform'
@@ -262,8 +284,11 @@ export default function WatchClock({ size }: { size?: number }) {
 
         {/* Needle Second Hand with Cyan Tip */}
         <img
+          ref={secRef}
           src="/clock/red/watch_second.png"
           alt=""
+          loading="lazy"
+          decoding="async"
           style={{
             position: 'absolute',
             inset: 0,
@@ -271,7 +296,7 @@ export default function WatchClock({ size }: { size?: number }) {
             height: '100%',
             objectFit: 'contain',
             display: 'block',
-            transform: `rotate(${time.secDeg}deg)`,
+            transform: 'rotate(210deg)',
             transformOrigin: '50% 50%',
             filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.38))',
             willChange: 'transform'
@@ -310,6 +335,7 @@ export default function WatchClock({ size }: { size?: number }) {
           Winsor Precision Time
         </div>
         <div
+          ref={captionRef}
           style={{
             fontFamily: "'Jost', sans-serif",
             fontSize: '9.5px',
@@ -320,7 +346,7 @@ export default function WatchClock({ size }: { size?: number }) {
             fontVariantNumeric: 'lining-nums'
           }}
         >
-          {mounted ? `${time.timeStr} • ${locationName}` : 'LIVE PRECISION'}
+          LIVE PRECISION
         </div>
       </div>
     </div>

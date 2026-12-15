@@ -938,7 +938,7 @@ export default function Navbar() {
         }}>
           <Link href="/" className="wn-logo-link" style={{ flex: 1, justifyContent: 'flex-start' }} onClick={() => setMobileOpen(false)}>
             <Image src={LOGO_SOLID} alt="Winsor Logo" width={140} height={46}
-              style={{ objectFit: 'contain', height: 'auto', maxWidth: '122px' }} priority />
+              style={{ objectFit: 'contain', height: 'auto', maxWidth: '122px' }} />
           </Link>
           <button
             className="wn-mob-close-btn"

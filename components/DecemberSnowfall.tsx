@@ -332,8 +332,10 @@ export default function DecemberSnowfall() {
   }, []);
 
   // Schedule exact activation on Dec 1st at 12:01 AM through Dec 31st 11:59:59 PM
+  // Defer initial activation slightly (~450ms) so mobile Hero LCP paints first without canvas contention
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let startDelay: ReturnType<typeof setTimeout> | null = null;
 
     const evaluateSchedule = () => {
       const now = new Date();
@@ -344,9 +346,10 @@ export default function DecemberSnowfall() {
       timer = setTimeout(evaluateSchedule, nextMs);
     };
 
-    evaluateSchedule();
+    startDelay = setTimeout(evaluateSchedule, 450);
 
     return () => {
+      if (startDelay) clearTimeout(startDelay);
       if (timer) clearTimeout(timer);
     };
   }, []);

@@ -133,7 +133,14 @@ interface Digits {
   ss: string;
 }
 
-export default function HeroSportWatch({ isMobile }: { isMobile: boolean }) {
+export default function HeroSportWatch({
+  isMobile,
+  isActive = true,
+}: {
+  isMobile: boolean;
+  isActive?: boolean;
+}) {
+  void isMobile;
   const { geoInfo } = useCurrency();
 
   const offsetMsRef = useRef<number>(0);
@@ -157,6 +164,8 @@ export default function HeroSportWatch({ isMobile }: { isMobile: boolean }) {
   }, [geoInfo]);
 
   useEffect(() => {
+    if (!isActive) return;
+
     let animId: number;
     let lastKey = '';
 
@@ -191,16 +200,12 @@ export default function HeroSportWatch({ isMobile }: { isMobile: boolean }) {
 
     animId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animId);
-  }, []);
-
-  const size = isMobile ? 160 : 520;
+  }, [isActive]);
 
   return (
     <div
-      className="relative select-none"
+      className="wn-hero-watch-box relative select-none"
       style={{
-        width: `${size}px`,
-        height: `${size}px`,
         maxWidth: '100%',
         position: 'relative',
         filter: 'drop-shadow(0 20px 30px rgba(26,18,9,0.16))',

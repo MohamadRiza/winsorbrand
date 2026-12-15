@@ -85,15 +85,18 @@ function GenderSection({
   }, [isMobile]);
 
   useEffect(() => {
-    if (videoRef.current) {
+    const videoEl = videoRef.current;
+    if (videoEl) {
       if (shouldPlayVideo || (isHovered && !isMobile)) {
-        videoRef.current.play().catch(() => { });
+        videoEl.play().catch(() => { });
       } else {
-        videoRef.current.pause();
-        videoRef.current.currentTime = 0;
+        videoEl.pause();
+        videoEl.currentTime = 0;
       }
     }
   }, [shouldPlayVideo, isHovered, isMobile]);
+
+  const videoActive = Boolean(video && (shouldPlayVideo || (isHovered && !isMobile)));
 
   const handleMouseEnter = () => {
     if (!isMobile) {
@@ -166,11 +169,11 @@ function GenderSection({
           />
         </div>
 
-        {/* Video */}
+        {/* Video — attached only when active to avoid initial mobile download */}
         {video && (
           <video
             ref={videoRef}
-            src={video}
+            src={videoActive ? video : undefined}
             muted
             loop
             playsInline
@@ -184,7 +187,7 @@ function GenderSection({
               height: '100%',
               objectFit: 'cover',
               objectPosition: objectPosition,
-              opacity: isVideoLoaded && (shouldPlayVideo || isHovered) ? 1 : 0,
+              opacity: isVideoLoaded && videoActive ? 1 : 0,
               transition: 'opacity 0.6s ease-in-out',
             }}
           />
@@ -336,35 +339,62 @@ export default function GenderCollectionSection() {
 
   return (
     <section
+      className="wbg-section"
       style={{
         width: '100%',
         background: '#ffffff',
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          width: '100%',
-          gap: isMobile ? '12px' : '24px',
-          padding: isMobile ? '12px' : '40px 40px',
-          boxSizing: 'border-box',
-        }}
-      >
+      <style>{`
+        .wbg-outer {
+          display: flex;
+          flex-direction: column;
+          width: 100%;
+          gap: 24px;
+          padding: 40px 40px;
+          box-sizing: border-box;
+        }
+        .wbg-top-row {
+          display: flex;
+          flex-direction: row;
+          gap: 24px;
+          width: 100%;
+          height: 62vh;
+          min-height: 460px;
+          position: sticky;
+          top: 90px;
+          z-index: 1;
+        }
+        .wbg-gift-row {
+          width: 100%;
+          height: 38vh;
+          min-height: 280px;
+          position: relative;
+          z-index: 2;
+          background: #ffffff;
+          border-radius: 10px;
+          box-shadow: 0 -16px 36px rgba(20,20,20,0.06), 0 8px 24px rgba(0,0,0,0.03);
+        }
+        @media (max-width: 768px) {
+          .wbg-outer {
+            gap: 12px;
+            padding: 12px;
+          }
+          .wbg-top-row {
+            gap: 12px;
+            height: 28vh;
+            min-height: 180px;
+            top: 76px;
+          }
+          .wbg-gift-row {
+            height: 26vh;
+            min-height: 180px;
+          }
+        }
+      `}</style>
+      <div className="wbg-outer">
         {/* Top Row: Men & Women side-by-side on both mobile and desktop */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'row',
-            gap: isMobile ? '12px' : '24px',
-            width: '100%',
-            height: isMobile ? '28vh' : '62vh',
-            minHeight: isMobile ? '180px' : '460px',
-            position: 'sticky',
-            top: isMobile ? '76px' : '90px',
-            zIndex: 1,
-          }}
-        >
+        <div className="wbg-top-row">
           {/* Men's Card */}
           <div
             style={{
@@ -382,6 +412,8 @@ export default function GenderCollectionSection() {
               buttonText="Explore Mens →"
               buttonType="outline"
               objectPosition="center 15%"
+              sizes="(max-width: 768px) 50vw, 50vw"
+              quality={80}
               isMobile={isMobile}
             />
           </div>
@@ -403,24 +435,15 @@ export default function GenderCollectionSection() {
               buttonText="Explore Womens →"
               buttonType="outline"
               objectPosition="center 18%"
+              sizes="(max-width: 768px) 50vw, 50vw"
+              quality={80}
               isMobile={isMobile}
             />
           </div>
         </div>
 
         {/* Bottom Row: Full-width Gift Card */}
-        <div
-          style={{
-            width: '100%',
-            height: isMobile ? '26vh' : '38vh',
-            minHeight: isMobile ? '180px' : '280px',
-            position: 'relative',
-            zIndex: 2,
-            background: '#ffffff',
-            borderRadius: '10px',
-            boxShadow: '0 -16px 36px rgba(20,20,20,0.06), 0 8px 24px rgba(0,0,0,0.03)',
-          }}
-        >
+        <div className="wbg-gift-row">
           <GenderSection
             gender="gifts"
             href="/gifts"
@@ -430,9 +453,9 @@ export default function GenderCollectionSection() {
             buttonText="Explore Gift Sets →"
             buttonType="outline"
             objectPosition={isMobile ? 'center 26%' : 'center 32%'}
-            sizes="100vw"
-            quality={95}
-            priority={true}
+            sizes="(max-width: 768px) 100vw, 100vw"
+            quality={80}
+            priority={false}
             useWrapperScale={false}
             isMobile={isMobile}
           />

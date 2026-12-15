@@ -1,10 +1,17 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import Navbar from '@/components/Navbar/Navbar';
 import Footer from '@/components/Footer/Footer';
-import AIAssistant from '@/components/AIAssistant/AIAssistant';
-import DecemberSnowfall from '@/components/DecemberSnowfall';
+
+const AIAssistant = dynamic(() => import('@/components/AIAssistant/AIAssistant'), {
+  ssr: false,
+});
+
+const DecemberSnowfall = dynamic(() => import('@/components/DecemberSnowfall'), {
+  ssr: false,
+});
 
 export default function LayoutShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -14,7 +21,7 @@ export default function LayoutShell({ children }: { children: React.ReactNode })
     <>
       {!hideChrome && <Navbar />}
       {!hideChrome && <DecemberSnowfall />}
-      {children}
+      <div style={!hideChrome ? { minHeight: '100vh' } : undefined}>{children}</div>
       {!hideChrome && <Footer />}
       {!hideChrome && <AIAssistant />}
     </>

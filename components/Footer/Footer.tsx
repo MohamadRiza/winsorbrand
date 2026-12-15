@@ -528,7 +528,6 @@ export default function Footer() {
                   width={160}
                   height={52}
                   className="ft-banner-logo-img"
-                  priority
                 />
               </Link>
             </div>
@@ -563,7 +562,6 @@ export default function Footer() {
                   width={160}
                   height={52}
                   className="ft-banner-logo-img"
-                  priority
                 />
               </Link>
             </div>
@@ -608,7 +606,6 @@ export default function Footer() {
                   width={140}
                   height={48}
                   style={{ objectFit: 'contain', height: 'auto' }}
-                  priority
                 />
               </Link>
 

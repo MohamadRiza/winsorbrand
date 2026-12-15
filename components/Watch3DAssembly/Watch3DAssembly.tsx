@@ -11,6 +11,7 @@ export default function Watch3DAssembly() {
   const [isMobile, setIsMobile] = useState(false);
   const [isHeroVisible, setIsHeroVisible] = useState(true);
   const [videoLoaded, setVideoLoaded] = useState(false);
+  const [slide1Loaded, setSlide1Loaded] = useState(false);
   const heroRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -96,7 +97,12 @@ export default function Watch3DAssembly() {
       window.dispatchEvent(event);
     }
 
-    // Lazy load and play/pause the 35MB video only when Slide 3 is requested
+    // Pre-mount Slide 1 once requested (or lazily after Slide 0 settles)
+    if (activeSlide === 1) {
+      setSlide1Loaded(true);
+    }
+
+    // Lazy load and play/pause the video only when Slide 3 is requested
     if (activeSlide === 2) {
       setVideoLoaded(true);
       if (videoRef.current) {
@@ -108,6 +114,12 @@ export default function Watch3DAssembly() {
       videoRef.current?.pause();
     }
   }, [activeSlide]);
+
+  // Warm Slide 1 quietly after initial hero paint so slide transitions stay seamless without competing with LCP
+  useEffect(() => {
+    const timer = setTimeout(() => setSlide1Loaded(true), 6000);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Detect mobile viewport
   useEffect(() => {
@@ -125,9 +137,8 @@ export default function Watch3DAssembly() {
     <div
       ref={heroRef}
       id="hero"
-      className="relative w-full overflow-clip"
+      className="wn-hero-root relative w-full overflow-clip"
       style={{
-        height: isMobile ? '380px' : '100vh',
         backgroundColor: isDarkSlide ? '#050302' : '#FFFFFF',
         transition: 'background-color 0.8s cubic-bezier(0.25, 1, 0.5, 1)',
         borderBottom: `1px solid ${isDarkSlide ? 'rgba(201, 161, 74, 0.2)' : 'transparent'}`
@@ -185,6 +196,8 @@ export default function Watch3DAssembly() {
             alt="Winsor Classic Luxury Silk Backdrop"
             fill
             priority
+            fetchPriority="high"
+            quality={75}
             sizes="100vw"
             className="object-cover object-right md:object-center"
             style={{
@@ -193,7 +206,7 @@ export default function Watch3DAssembly() {
           />
         </div>
 
-        {/* Slide 1: Sculptural Silver Platinum Liquid Silk & Technical Fabric Backdrop for Sport Watch */}
+        {/* Slide 1: Sculptural Silver Platinum Liquid Silk & Technical Fabric Backdrop (mounted lazily after Slide 0 paint) */}
         <div
           className="absolute inset-0 transition-opacity duration-1000 ease-in-out"
           style={{
@@ -201,44 +214,29 @@ export default function Watch3DAssembly() {
             visibility: activeSlide === 1 ? 'visible' : 'hidden',
           }}
         >
-          <Image
-            src="/hero_silk_greige.jpg"
-            alt="Winsor Sport Platinum Silk Backdrop"
-            fill
-            priority
-            sizes="100vw"
-            className="object-cover object-right md:object-center"
-            style={{
-              filter: 'none',
-            }}
-          />
+          {slide1Loaded && (
+            <Image
+              src="/hero_silk_greige.jpg"
+              alt="Winsor Sport Platinum Silk Backdrop"
+              fill
+              priority={false}
+              loading="lazy"
+              quality={75}
+              sizes="100vw"
+              className="object-cover object-right md:object-center"
+              style={{
+                filter: 'none',
+              }}
+            />
+          )}
         </div>
 
         {/* Soft warm studio glow behind the watch */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background: isMobile
-              ? 'radial-gradient(ellipse 60% 55% at 78% 48%, rgba(255,252,246,0.75) 0%, rgba(255,252,246,0) 70%)'
-              : 'radial-gradient(ellipse 34% 48% at 70% 50%, rgba(255,252,246,0.8) 0%, rgba(255,252,246,0) 72%)',
-          }}
-        />
+        <div className="wn-hero-glow absolute inset-0 pointer-events-none" />
 
         {/* Seamless fade into the white page: top (under navbar) and bottom (into collection cards) */}
-        <div
-          className="absolute inset-x-0 top-0 pointer-events-none"
-          style={{
-            height: isMobile ? '70px' : '140px',
-            background: 'linear-gradient(to bottom, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 100%)',
-          }}
-        />
-        <div
-          className="absolute inset-x-0 bottom-0 pointer-events-none"
-          style={{
-            height: isMobile ? '110px' : '34%',
-            background: 'linear-gradient(to top, #FFFFFF 0%, rgba(255,255,255,0.85) 28%, rgba(255,255,255,0) 100%)',
-          }}
-        />
+        <div className="wn-hero-fade-top absolute inset-x-0 top-0 pointer-events-none" />
+        <div className="wn-hero-fade-bottom absolute inset-x-0 bottom-0 pointer-events-none" />
 
         {/* Restrained Architectural Dial Circles */}
         <svg
@@ -260,48 +258,38 @@ export default function Watch3DAssembly() {
           return (
             <div
               key={idx}
-              className="absolute inset-0 w-full h-full flex flex-row justify-between"
+              className="wn-hero-slide absolute inset-0 w-full h-full flex flex-row justify-between"
               style={{
                 opacity: isActive ? 1 : 0,
                 visibility: isActive ? 'visible' : 'hidden',
                 transition: 'opacity 0.8s cubic-bezier(0.25, 1, 0.5, 1), visibility 0.8s',
-                padding: isMobile ? '106px 16px 0 16px' : '0 12% 0 12%',
-                alignItems: isMobile ? 'flex-start' : 'center'
               }}
             >
               {/* Left Column: Text Info */}
               <div
-                className="flex flex-col text-left animate-fade-in-up"
+                className="wn-hero-left flex flex-col text-left animate-fade-in-up"
                 style={{
                   zIndex: 20,
-                  width: isMobile ? '55%' : 'auto',
-                  maxWidth: isMobile ? 'none' : '540px',
                   transform: isActive ? 'translateY(0)' : 'translateY(12px)',
                   transition: 'transform 0.8s cubic-bezier(0.25, 1, 0.5, 1)',
                 }}
               >
                 {/* Discreet Dubai Registered Luxury House Hallmark */}
                 <div
-                  className="inline-flex items-center w-fit uppercase"
+                  className="wn-hero-hallmark inline-flex items-center w-fit uppercase"
                   style={{
-                    gap: isMobile ? '5px' : '8px',
-                    padding: isMobile ? '2.5px 8px' : '4px 12px',
-                    marginBottom: isMobile ? '8px' : '14px',
                     borderRadius: '999px',
                     border: `1px solid ${isDarkSlide ? 'rgba(223, 177, 91, 0.34)' : 'rgba(139, 105, 20, 0.24)'}`,
                     backgroundColor: isDarkSlide ? 'rgba(14, 10, 6, 0.55)' : 'rgba(139, 105, 20, 0.045)',
                     backdropFilter: 'blur(6px)',
                     fontFamily: "'Jost', sans-serif",
-                    fontSize: isMobile ? '6.5px' : '9.5px',
                     fontWeight: 500,
-                    letterSpacing: isMobile ? '0.18em' : '0.24em',
                     color: isDarkSlide ? 'rgba(243, 214, 152, 0.95)' : '#6e5210',
                     whiteSpace: 'nowrap',
                   }}
                 >
                   <svg
-                    width={isMobile ? 7 : 9}
-                    height={isMobile ? 7 : 9}
+                    className="wn-hero-hallmark-icon"
                     viewBox="0 0 12 12"
                     fill="none"
                     aria-hidden="true"
@@ -319,10 +307,10 @@ export default function Watch3DAssembly() {
                 {/* Pre-Title Label with Architectural Gold Hairline */}
                 <div className="flex items-center gap-2.5 mb-2.5">
                   <span
+                    className="wn-hero-hairline"
                     aria-hidden="true"
                     style={{
                       display: 'inline-block',
-                      width: isMobile ? '12px' : '22px',
                       height: '1px',
                       backgroundColor: isDarkSlide ? '#dfb15b' : '#8b6914',
                       opacity: 0.78,
@@ -331,10 +319,9 @@ export default function Watch3DAssembly() {
                     }}
                   />
                   <p
-                    className="tracking-[0.22em] font-semibold uppercase"
+                    className="wn-hero-pretitle tracking-[0.22em] font-semibold uppercase"
                     style={{
                       fontFamily: "'Jost', sans-serif",
-                      fontSize: isMobile ? '7.5px' : '11px',
                       color: isDarkSlide ? '#dfb15b' : '#8b6914',
                       margin: 0,
                     }}
@@ -359,10 +346,9 @@ export default function Watch3DAssembly() {
 
                 {/* Tagline Description */}
                 <p
-                  className="leading-relaxed mb-5 font-normal"
+                  className="wn-hero-desc leading-relaxed mb-5 font-normal"
                   style={{
                     fontFamily: "'Jost', sans-serif",
-                    fontSize: isMobile ? '9.5px' : '14px',
                     color: isDarkSlide ? 'rgba(255,255,255,0.75)' : 'rgba(20,20,20,0.68)',
                     maxWidth: '420px',
                   }}
@@ -374,15 +360,13 @@ export default function Watch3DAssembly() {
                 <div>
                   <a
                     href={slide.link}
-                    className="inline-block transition-all duration-300 font-medium tracking-[0.16em]"
+                    className="wn-hero-cta inline-block transition-all duration-300 font-medium tracking-[0.16em]"
                     style={{
                       background: isDarkSlide
                         ? 'linear-gradient(135deg, #E5BA6A 0%, #D4A753 100%)'
                         : 'linear-gradient(135deg, #9C7A3C 0%, #8B6914 100%)',
                       border: `1px solid ${isDarkSlide ? '#D4A753' : '#8B6914'}`,
                       color: isDarkSlide ? '#0A0704' : '#ffffff',
-                      padding: isMobile ? '7px 18px' : '13px 32px',
-                      fontSize: isMobile ? '8.5px' : '11px',
                       borderRadius: '4px',
                       textDecoration: 'none',
                       fontFamily: "'Jost', sans-serif",
@@ -419,70 +403,53 @@ export default function Watch3DAssembly() {
                   </a>
                 </div>
 
-                {/* Mobile Slider Dots Indicator */}
-                {isMobile && (
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    marginTop: '12px',
-                  }}>
-                    {[0, 1, 2].map((slideIdx) => {
-                      const isDotActive = activeSlide === slideIdx;
-                      return (
-                        <button
-                          key={slideIdx}
-                          onClick={() => handleSelectSlide(slideIdx)}
-                          style={{
-                            width: isDotActive ? '18px' : '6px',
-                            height: '2.5px',
-                            borderRadius: '1.2px',
-                            backgroundColor: isDotActive
-                              ? (isDarkSlide ? '#dfb15b' : '#8b6914')
-                              : (isDarkSlide ? 'rgba(255,255,255,0.25)' : 'rgba(26,18,9,0.15)'),
-                            border: 'none',
-                            padding: 0,
-                            cursor: 'pointer',
-                            transition: 'all 0.3s cubic-bezier(0.25, 1, 0.5, 1)',
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
+                {/* Mobile Slider Dots Indicator (CSS visibility — zero hydration shift) */}
+                <div className="wn-hero-mobile-dots">
+                  {[0, 1, 2].map((slideIdx) => {
+                    const isDotActive = activeSlide === slideIdx;
+                    return (
+                      <button
+                        key={slideIdx}
+                        onClick={() => handleSelectSlide(slideIdx)}
+                        aria-label={`View slide ${slideIdx + 1}`}
+                        style={{
+                          width: isDotActive ? '18px' : '6px',
+                          height: '2.5px',
+                          borderRadius: '1.2px',
+                          backgroundColor: isDotActive
+                            ? (isDarkSlide ? '#dfb15b' : '#8b6914')
+                            : (isDarkSlide ? 'rgba(255,255,255,0.25)' : 'rgba(26,18,9,0.15)'),
+                          border: 'none',
+                          padding: 0,
+                          cursor: 'pointer',
+                          transition: 'all 0.3s cubic-bezier(0.25, 1, 0.5, 1)',
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Right Column: Watch image (For slide 1 and 2) */}
               {!slide.isVideo && slide.image && (
                 <div
-                  className="flex items-center justify-center relative"
+                  className="wn-hero-right flex items-center justify-center relative"
                   style={{
                     zIndex: 15,
-                    width: isMobile ? '45%' : 'auto',
                     transform: isActive ? 'scale(1) translateY(0)' : 'scale(0.95) translateY(15px)',
                     transition: 'transform 1s cubic-bezier(0.25, 1, 0.5, 1)',
                   }}
                 >
                   {/* Realistic Ground Shadow under watch on Marble Pedestal */}
-                  <div
-                    className="pointer-events-none"
-                    style={{
-                      position: 'absolute',
-                      bottom: isMobile ? '-5px' : '-25px',
-                      left: '50%',
-                      transform: 'translateX(-50%)',
-                      width: isMobile ? '75%' : '70%',
-                      height: isMobile ? '16px' : '36px',
-                      background: 'radial-gradient(ellipse at center, rgba(26,18,9,0.25) 0%, rgba(26,18,9,0.06) 50%, transparent 75%)',
-                      borderRadius: '50%',
-                      filter: 'blur(5px)',
-                      zIndex: 1,
-                    }}
-                  />
+                  <div className="wn-hero-shadow pointer-events-none" />
                   {idx === 0 ? (
-                    <HeroLiveWatch isMobile={isMobile} />
+                    <HeroLiveWatch isMobile={isMobile} isActive={activeSlide === 0 && isHeroVisible} />
                   ) : idx === 1 ? (
-                    <HeroSportWatch isMobile={isMobile} />
+                    slide1Loaded ? (
+                      <HeroSportWatch isMobile={isMobile} isActive={activeSlide === 1 && isHeroVisible} />
+                    ) : (
+                      <div className="wn-hero-watch-box" />
+                    )
                   ) : (
                     <Image
                       src={slide.image}
@@ -490,7 +457,7 @@ export default function Watch3DAssembly() {
                       width={520}
                       height={520}
                       priority={false}
-                      sizes="(max-width: 768px) 240px, 520px"
+                      sizes="(max-width: 767px) 160px, 520px"
                       className="floating-watch object-contain relative z-10"
                       style={{
                         maxHeight: isMobile ? '160px' : '520px',
@@ -509,9 +476,9 @@ export default function Watch3DAssembly() {
 
       {/* VERTICAL SLIDER CONTROLLER (RIGHT PANEL) */}
       <div
+        className="wn-hero-ctrl"
         style={{
           position: 'absolute',
-          right: isMobile ? '16px' : '48px',
           top: '50%',
           transform: 'translateY(-50%)',
           display: 'flex',
@@ -528,6 +495,7 @@ export default function Watch3DAssembly() {
             <button
               key={idx}
               onClick={() => handleSelectSlide(idx)}
+              aria-label={`Slide ${numStr}`}
               style={{
                 background: 'none',
                 border: 'none',
@@ -572,12 +540,11 @@ export default function Watch3DAssembly() {
 
       {/* SCROLL DOWN INDICATOR */}
       <div
+        className="wn-hero-scroll-ind"
         style={{
           position: 'absolute',
-          bottom: isMobile ? '35px' : '105px',
           left: '50%',
           transform: 'translateX(-50%)',
-          display: isMobile ? 'none' : 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           gap: '6px',
@@ -618,8 +585,168 @@ export default function Watch3DAssembly() {
         </div>
       </div>
 
-      {/* CORE CSS ANIMATIONS */}
+      {/* CORE CSS ANIMATIONS & ZERO-CLS RESPONSIVE HERO LAYOUT */}
       <style>{`
+        .wn-hero-root {
+          height: 100vh;
+        }
+        .wn-hero-glow {
+          background: radial-gradient(ellipse 34% 48% at 70% 50%, rgba(255,252,246,0.8) 0%, rgba(255,252,246,0) 72%);
+        }
+        .wn-hero-fade-top {
+          height: 140px;
+          background: linear-gradient(to bottom, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 100%);
+        }
+        .wn-hero-fade-bottom {
+          height: 34%;
+          background: linear-gradient(to top, #FFFFFF 0%, rgba(255,255,255,0.85) 28%, rgba(255,255,255,0) 100%);
+        }
+        .wn-hero-slide {
+          padding: 0 12% 0 12%;
+          align-items: center;
+        }
+        .wn-hero-left {
+          width: auto;
+          max-width: 540px;
+        }
+        .wn-hero-hallmark {
+          gap: 8px;
+          padding: 4px 12px;
+          margin-bottom: 14px;
+          font-size: 9.5px;
+          letter-spacing: 0.24em;
+        }
+        .wn-hero-hallmark-icon {
+          width: 9px;
+          height: 9px;
+        }
+        .wn-hero-hairline {
+          width: 22px;
+        }
+        .wn-hero-pretitle {
+          font-size: 11px;
+        }
+        .wn-hero-heading {
+          font-size: 58px;
+          --wn-caret-w: 2px;
+        }
+        .wn-hero-desc {
+          font-size: 14px;
+        }
+        .wn-hero-cta {
+          padding: 13px 32px;
+          font-size: 11px;
+        }
+        .wn-hero-mobile-dots {
+          display: none;
+          align-items: center;
+          gap: 6px;
+          margin-top: 12px;
+        }
+        .wn-hero-right {
+          width: auto;
+        }
+        .wn-hero-watch-box {
+          width: 520px;
+          height: 520px;
+        }
+        .wn-hero-watch-date {
+          font-size: 9px;
+        }
+        .wn-hero-shadow {
+          position: absolute;
+          bottom: -25px;
+          left: 50%;
+          transform: translateX(-50%);
+          width: 70%;
+          height: 36px;
+          background: radial-gradient(ellipse at center, rgba(26,18,9,0.25) 0%, rgba(26,18,9,0.06) 50%, transparent 75%);
+          border-radius: 50%;
+          filter: blur(5px);
+          z-index: 1;
+        }
+        .wn-hero-ctrl {
+          right: 48px;
+        }
+        .wn-hero-scroll-ind {
+          display: flex;
+          bottom: 105px;
+        }
+        @media (max-width: 767px) {
+          .wn-hero-root {
+            height: 380px;
+          }
+          .wn-hero-glow {
+            background: radial-gradient(ellipse 60% 55% at 78% 48%, rgba(255,252,246,0.75) 0%, rgba(255,252,246,0) 70%);
+          }
+          .wn-hero-fade-top {
+            height: 70px;
+          }
+          .wn-hero-fade-bottom {
+            height: 110px;
+          }
+          .wn-hero-slide {
+            padding: 106px 16px 0 16px;
+            align-items: flex-start;
+          }
+          .wn-hero-left {
+            width: 55%;
+            max-width: none;
+          }
+          .wn-hero-hallmark {
+            gap: 5px;
+            padding: 2.5px 8px;
+            margin-bottom: 8px;
+            font-size: 6.5px;
+            letter-spacing: 0.18em;
+          }
+          .wn-hero-hallmark-icon {
+            width: 7px;
+            height: 7px;
+          }
+          .wn-hero-hairline {
+            width: 12px;
+          }
+          .wn-hero-pretitle {
+            font-size: 7.5px;
+          }
+          .wn-hero-heading {
+            font-size: 21px;
+            --wn-caret-w: 1.25px;
+          }
+          .wn-hero-desc {
+            font-size: 9.5px;
+          }
+          .wn-hero-cta {
+            padding: 7px 18px;
+            font-size: 8.5px;
+          }
+          .wn-hero-mobile-dots {
+            display: flex;
+          }
+          .wn-hero-right {
+            width: 45%;
+          }
+          .wn-hero-watch-box {
+            width: 160px;
+            height: 160px;
+          }
+          .wn-hero-watch-date {
+            font-size: 3px;
+          }
+          .wn-hero-shadow {
+            bottom: -5px;
+            width: 75%;
+            height: 16px;
+          }
+          .wn-hero-ctrl {
+            right: 16px;
+          }
+          .wn-hero-scroll-ind {
+            display: none;
+            bottom: 35px;
+          }
+        }
         @keyframes float {
           0% { transform: translateY(0px); }
           50% { transform: translateY(-10px); }

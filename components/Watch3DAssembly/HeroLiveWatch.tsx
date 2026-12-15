@@ -16,7 +16,14 @@ function getTimezoneOffsetMs(timeZone: string): number {
   }
 }
 
-export default function HeroLiveWatch({ isMobile }: { isMobile: boolean }) {
+export default function HeroLiveWatch({
+  isMobile,
+  isActive = true,
+}: {
+  isMobile: boolean;
+  isActive?: boolean;
+}) {
+  void isMobile;
   const { geoInfo } = useCurrency();
   const [mounted, setMounted] = useState(false);
   const [day, setDay] = useState<number>(5);
@@ -42,6 +49,8 @@ export default function HeroLiveWatch({ isMobile }: { isMobile: boolean }) {
   }, [geoInfo]);
 
   useEffect(() => {
+    if (!isActive) return;
+
     let animId: number;
     let lastDay = -1;
 
@@ -80,14 +89,12 @@ export default function HeroLiveWatch({ isMobile }: { isMobile: boolean }) {
 
     animId = requestAnimationFrame(updateTime);
     return () => cancelAnimationFrame(animId);
-  }, []);
+  }, [isActive]);
 
   return (
     <div
-      className="relative select-none"
+      className="wn-hero-watch-box relative select-none"
       style={{
-        width: isMobile ? '160px' : '520px',
-        height: isMobile ? '160px' : '520px',
         maxWidth: '100%',
         position: 'relative',
         filter: 'drop-shadow(0 20px 30px rgba(26,18,9,0.14))',
@@ -102,7 +109,8 @@ export default function HeroLiveWatch({ isMobile }: { isMobile: boolean }) {
         width={520}
         height={520}
         priority
-        sizes="(max-width: 768px) 160px, 520px"
+        fetchPriority="high"
+        sizes="(max-width: 767px) 160px, 520px"
         className="object-contain relative z-10 pointer-events-none"
         style={{
           width: '100%',
@@ -126,24 +134,23 @@ export default function HeroLiveWatch({ isMobile }: { isMobile: boolean }) {
           zIndex: 15,
         }}
       >
-        {/* Dial face + bezel artwork */}
-        <img
+        {/* Dial face + bezel artwork (served as responsive WebP/AVIF via Next/Image) */}
+        <Image
           src="/clock/black/watch_dial.png"
           alt=""
+          fill
+          priority
+          sizes="(max-width: 767px) 70px, 220px"
           style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
             objectFit: 'contain',
             display: 'block',
           }}
-          loading="eager"
         />
 
         {/* Live date window (3 o'clock) - covers the baked-in date inside the blue frame */}
         {mounted && (
           <div
+            className="wn-hero-watch-date"
             style={{
               position: 'absolute',
               left: '72.25%',
@@ -155,7 +162,6 @@ export default function HeroLiveWatch({ isMobile }: { isMobile: boolean }) {
               alignItems: 'center',
               justifyContent: 'center',
               fontFamily: "'Jost', sans-serif",
-              fontSize: isMobile ? '3px' : '9px',
               fontWeight: 600,
               color: '#111111',
               background: '#ffffff',

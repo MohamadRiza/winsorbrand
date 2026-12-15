@@ -85,10 +85,7 @@ const formatWatchSpecs = (product: WatchProduct) => {
 // ── Skeleton Card ──────────────────────────────────────────────────────────
 function SkeletonCard() {
   return (
-    <div style={{
-      minWidth: '220px',
-      maxWidth: '290px',
-      width: '290px',
+    <div className="wn-skel-card" style={{
       flexShrink: 0,
       display: 'flex',
       flexDirection: 'column',
@@ -108,7 +105,7 @@ function SkeletonCard() {
 }
 
 // ── Dual Layer Cross-Fading Card Image component (Slow Transition) ─────────
-function CardImage({ src, alt, cardHovered, priority, isMobile }: { src: string, alt: string, cardHovered: boolean, priority: boolean, isMobile: boolean }) {
+function CardImage({ src, alt, cardHovered, priority }: { src: string, alt: string, cardHovered: boolean, priority: boolean, isMobile?: boolean }) {
   const [img1, setImg1] = useState(src);
   const [img2, setImg2] = useState('');
   const [showImg2, setShowImg2] = useState(false);
@@ -126,19 +123,17 @@ function CardImage({ src, alt, cardHovered, priority, isMobile }: { src: string,
     }
   }, [src, img1, img2, showImg2]);
 
-  const padSize = isMobile ? '14px' : '22px';
-
   return (
     <div style={{ position: 'absolute', inset: 0, background: '#FFFFFF' }}>
       {/* Image Layer 1 */}
       <div
+        className="wn-card-img-layer"
         style={{
           position: 'absolute',
           inset: 0,
           opacity: showImg2 ? 0 : 1,
           transition: 'opacity 0.55s ease-in-out',
           zIndex: showImg2 ? 1 : 2,
-          padding: padSize,
         }}
       >
         <div style={{ position: 'relative', width: '100%', height: '100%', borderRadius: '6px', overflow: 'hidden' }}>
@@ -153,75 +148,69 @@ function CardImage({ src, alt, cardHovered, priority, isMobile }: { src: string,
               transition: 'transform 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
             }}
             priority={priority}
+            loading={priority ? 'eager' : 'lazy'}
           />
         </div>
       </div>
-      {/* Image Layer 2 */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          opacity: showImg2 ? 1 : 0,
-          transition: 'opacity 0.55s ease-in-out',
-          zIndex: showImg2 ? 2 : 1,
-          padding: padSize,
-        }}
-      >
-        <div style={{ position: 'relative', width: '100%', height: '100%', borderRadius: '6px', overflow: 'hidden' }}>
-          <Image
-            src={img2 || src}
-            alt={alt}
-            fill
-            sizes="(max-width: 768px) 220px, 290px"
-            style={{
-              objectFit: 'contain',
-              transform: cardHovered ? 'scale(1.05)' : 'scale(1)',
-              transition: 'transform 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
-            }}
-            priority={false}
-          />
+      {/* Image Layer 2 — mounted only after user switches image */}
+      {img2 && (
+        <div
+          className="wn-card-img-layer"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            opacity: showImg2 ? 1 : 0,
+            transition: 'opacity 0.55s ease-in-out',
+            zIndex: showImg2 ? 2 : 1,
+          }}
+        >
+          <div style={{ position: 'relative', width: '100%', height: '100%', borderRadius: '6px', overflow: 'hidden' }}>
+            <Image
+              src={img2}
+              alt={alt}
+              fill
+              sizes="(max-width: 768px) 220px, 290px"
+              style={{
+                objectFit: 'contain',
+                transform: cardHovered ? 'scale(1.05)' : 'scale(1)',
+                transition: 'transform 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+              }}
+              priority={false}
+              loading="lazy"
+            />
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
 // ── Watch Card Component ───────────────────────────────────────────────────
-function WatchCard({ product, index }: { product: WatchProduct; index: number }) {
+function WatchCard({
+  product,
+  index,
+  ratingData,
+}: {
+  product: WatchProduct;
+  index: number;
+  ratingData?: { averageRating: number; reviewCount: number };
+}) {
   const { convertPrice } = useCurrency();
   const [cardHovered, setCardHovered] = useState(false);
   const [imgIndex, setImgIndex] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
   const [isFav, setIsFav] = useState(false);
-  const [reviews, setReviews] = useState<any[]>([]);
 
-  // Fetch reviews for this product
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/reviews?productId=${product._id}`)
-      .then(res => (res.ok && res.headers.get('content-type')?.includes('application/json') ? res.json() : { success: false, data: [] }))
-      .then(data => {
-        if (active && data.success) {
-          setReviews(data.data || []);
-        }
-      })
-      .catch(err => console.error(err));
-    return () => {
-      active = false;
-    };
-  }, [product._id]);
-
-  // Compute average rating and count (only real reviews)
+  // Compute average rating and count from batched ratings response
   const ratingStats = useMemo(() => {
-    if (!reviews || reviews.length === 0) {
+    if (!ratingData || !ratingData.reviewCount) {
       return { count: 0, average: 0 };
     }
-    const sum = reviews.reduce((acc, r) => acc + r.rating, 0);
     return {
-      count: reviews.length,
-      average: Math.round(sum / reviews.length),
+      count: ratingData.reviewCount,
+      average: Math.round(ratingData.averageRating),
     };
-  }, [reviews]);
+  }, [ratingData]);
 
   // Sync wishlist state
   useEffect(() => {
@@ -328,17 +317,12 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
 
   const formattedSpecs = useMemo(() => formatWatchSpecs(product), [product]);
 
-  const cardWidth = isMobile ? '224px' : '290px';
-
   return (
     <div
       style={{
         position: 'relative',
         display: 'flex',
         flexDirection: 'column',
-        width: cardWidth,
-        minWidth: cardWidth,
-        maxWidth: cardWidth,
         flexShrink: 0,
         borderRadius: '10px',
         overflow: 'hidden',
@@ -353,7 +337,7 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
         borderColor: (!isMobile && cardHovered) ? 'rgba(139, 105, 20, 0.42)' : 'rgba(20, 20, 20, 0.08)',
         boxSizing: 'border-box',
       }}
-      className="wn-card-fade"
+      className="wn-card-fade wn-watch-card"
       onMouseEnter={() => setCardHovered(true)}
       onMouseLeave={() => setCardHovered(false)}
     >
@@ -373,12 +357,12 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
 
       {/* Upper Image Stage (Pure White Seamless Showcase) */}
       <div
+        className="wn-watch-stage"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         style={{
           position: 'relative',
           width: '100%',
-          height: isMobile ? '210px' : '276px',
           background: '#FFFFFF',
           overflow: 'hidden',
           display: 'flex',
@@ -394,8 +378,7 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
             src={allImages[imgIndex] || product.thumbnail.url}
             alt={product.title}
             cardHovered={!isMobile && cardHovered}
-            priority={index < 4}
-            isMobile={isMobile}
+            priority={false}
           />
         </Link>
 
@@ -495,8 +478,8 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
           </div>
         )}
 
-        {/* Thumbnails Swatch Bar (Desktop ONLY, floats cleanly inside white stage bottom without layout shift) */}
-        {allImages.length > 1 && !isMobile && (
+        {/* Thumbnails Swatch Bar (Desktop ONLY, mounted on hover to prevent eager image downloads) */}
+        {allImages.length > 1 && !isMobile && cardHovered && (
           <div style={{
             position: 'absolute',
             bottom: 0,
@@ -560,8 +543,7 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
 
       {/* Bottom Content Area */}
       <Link href={`/collections/${product._id}`} style={{ textDecoration: 'none' }}>
-        <div style={{
-          padding: isMobile ? '14px 15px 18px' : '18px 22px 22px',
+        <div className="wn-watch-body" style={{
           display: 'flex',
           flexDirection: 'column',
           textAlign: 'left',
@@ -570,9 +552,8 @@ function WatchCard({ product, index }: { product: WatchProduct; index: number })
           borderTop: '1px solid rgba(20, 20, 20, 0.06)',
         }}>
           {/* Watch Title */}
-          <h3 style={{
+          <h3 className="wn-watch-title" style={{
             fontFamily: "'Jost', sans-serif",
-            fontSize: isMobile ? '12.5px' : '13px',
             fontWeight: 600,
             color: cardHovered ? '#8B6914' : '#141414',
             letterSpacing: '0.07em',
@@ -702,13 +683,16 @@ export default function CollectionsSection() {
   const [activeSection, setActiveSection] = useState<SectionKey>('sports');
   const [products, setProducts] = useState<WatchProduct[]>([]);
   const [loading, setLoading] = useState(true);
-  const [allProducts, setAllProducts] = useState<Record<SectionKey, WatchProduct[]>>({} as Record<SectionKey, WatchProduct[]>);
+  const [allProducts, setAllProducts] = useState<Partial<Record<SectionKey, WatchProduct[]>>>({});
+  const [ratingsMap, setRatingsMap] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
+  const fallbackProductsRef = useRef<WatchProduct[]>([]);
+  const fetchedRatingIdsRef = useRef<Set<string>>(new Set());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
 
-  // Mobile check
+  // Mobile check (used only for scroll button step distance)
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth <= 768);
     checkMobile();
@@ -716,92 +700,165 @@ export default function CollectionsSection() {
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
-  // Fetch all products for all sections on mount
+  // Batch fetch ratings once per set of product IDs (replaces N+1 per-card /api/reviews requests)
+  const fetchRatingsForProducts = useCallback(async (items: WatchProduct[]) => {
+    const missingIds = items
+      .map((p) => p._id)
+      .filter((id) => Boolean(id) && !fetchedRatingIdsRef.current.has(id));
+    if (missingIds.length === 0) return;
+
+    missingIds.forEach((id) => fetchedRatingIdsRef.current.add(id));
+    try {
+      const res = await fetch(`/api/reviews/ratings?ids=${encodeURIComponent(missingIds.join(','))}`);
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
+      const data = await res.json();
+      if (data.success && data.data && typeof data.data === 'object') {
+        setRatingsMap((prev) => ({ ...prev, ...data.data }));
+      }
+    } catch {
+      // Non-blocking ratings enhancement
+    }
+  }, []);
+
+  const extractLadiesProducts = useCallback((source: WatchProduct[]): WatchProduct[] => {
+    const ladiesWatches = source.filter((p: any) => {
+      const specs = p.specifications instanceof Map
+        ? Object.fromEntries(p.specifications)
+        : (p.specifications || {});
+
+      const genderKey = Object.keys(specs).find(k => k.toLowerCase() === 'gender');
+      if (genderKey) {
+        const val = String(specs[genderKey]).toLowerCase();
+        if (val.includes('lady') || val.includes('women') || val.includes('female') || val.includes('ladies')) {
+          return true;
+        }
+      }
+
+      const titleLower = (p.title || '').toLowerCase();
+      const descLower = (p.description || '').toLowerCase();
+
+      return titleLower.includes('women') ||
+        titleLower.includes('ladies') ||
+        titleLower.includes('lady') ||
+        descLower.includes('women') ||
+        descLower.includes('ladies') ||
+        descLower.includes('lady');
+    });
+    return ladiesWatches.length > 0 ? ladiesWatches.slice(0, 10) : source.slice(0, 10);
+  }, []);
+
+  const fetchSectionProducts = useCallback(async (sectionKey: SectionKey): Promise<WatchProduct[]> => {
+    const fallback = fallbackProductsRef.current;
+    if (sectionKey === 'ladies') {
+      return extractLadiesProducts(fallback);
+    }
+    try {
+      const res = await fetch(`/api/products/collections?section=${sectionKey}&limit=10`);
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+          return data.data;
+        }
+      }
+    } catch {
+      // Fall back cleanly below
+    }
+    return fallback.slice(0, 10);
+  }, [extractLadiesProducts]);
+
+  // Fast 1-roundtrip mount fetch: fetch active 'sports' tab + home fallback in parallel,
+  // then prefetch remaining tabs quietly in the background after initial paint settles.
   useEffect(() => {
-    const fetchAllProducts = async () => {
+    let cancelled = false;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const loadInitial = async () => {
       try {
         setLoading(true);
-        const productsData: Record<SectionKey, WatchProduct[]> = {} as Record<SectionKey, WatchProduct[]>;
+        const [sportsRes, fallbackRes] = await Promise.all([
+          fetch('/api/products/collections?section=sports&limit=10'),
+          fetch('/api/products?home=true'),
+        ]);
 
-        // Fetch fallback products if any section ends up empty (only products marked for homepage)
-        const fallbackRes = await fetch('/api/products?home=true');
-        let fallbackProducts: any[] = [];
+        let fallbackList: WatchProduct[] = [];
         if (fallbackRes.ok && fallbackRes.headers.get('content-type')?.includes('application/json')) {
-          const fallbackData = await fallbackRes.json();
-          if (fallbackData.success && Array.isArray(fallbackData.data)) {
-            fallbackProducts = fallbackData.data;
+          const fbJson = await fallbackRes.json().catch(() => null);
+          if (fbJson?.success && Array.isArray(fbJson.data)) {
+            fallbackList = fbJson.data;
+          }
+        }
+        fallbackProductsRef.current = fallbackList;
+
+        let sportsList: WatchProduct[] = fallbackList.slice(0, 10);
+        if (sportsRes.ok && sportsRes.headers.get('content-type')?.includes('application/json')) {
+          const spJson = await sportsRes.json().catch(() => null);
+          if (spJson?.success && Array.isArray(spJson.data) && spJson.data.length > 0) {
+            sportsList = spJson.data;
           }
         }
 
-        for (const section of SECTIONS) {
-          if (section.key === 'ladies') {
-            const res = await fetch(`/api/products?home=true`);
-            if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
-              productsData[section.key] = fallbackProducts.slice(0, 10);
-              continue;
-            }
-            const data = await res.json();
-            if (data.success && Array.isArray(data.data)) {
-              const ladiesWatches = data.data.filter((p: any) => {
-                const specs = p.specifications instanceof Map
-                  ? Object.fromEntries(p.specifications)
-                  : (p.specifications || {});
+        if (cancelled) return;
 
-                const genderKey = Object.keys(specs).find(k => k.toLowerCase() === 'gender');
-                if (genderKey) {
-                  const val = String(specs[genderKey]).toLowerCase();
-                  if (val.includes('lady') || val.includes('women') || val.includes('female') || val.includes('ladies')) {
-                    return true;
-                  }
-                }
+        const ladiesList = extractLadiesProducts(fallbackList);
+        setAllProducts((prev) => ({ ...prev, sports: sportsList, ladies: ladiesList }));
+        setProducts(sportsList);
+        setLoading(false);
 
-                const titleLower = (p.title || '').toLowerCase();
-                const descLower = (p.description || '').toLowerCase();
+        // Fetch batched ratings for visible Sports cards (1 request instead of 10+)
+        fetchRatingsForProducts(sportsList);
 
-                return titleLower.includes('women') ||
-                  titleLower.includes('ladies') ||
-                  titleLower.includes('lady') ||
-                  descLower.includes('women') ||
-                  descLower.includes('ladies') ||
-                  descLower.includes('lady');
-              });
-              productsData[section.key] = ladiesWatches.length > 0 ? ladiesWatches.slice(0, 10) : fallbackProducts.slice(0, 10);
-            } else {
-              productsData[section.key] = fallbackProducts.slice(0, 10);
+        // Prefetch the other 3 tabs quietly in parallel after mobile initial load settles
+        idleTimer = setTimeout(async () => {
+          if (cancelled) return;
+          const remaining: SectionKey[] = ['luxury', 'limited', 'new'];
+          const results = await Promise.all(
+            remaining.map(async (key) => [key, await fetchSectionProducts(key)] as const)
+          );
+          if (cancelled) return;
+          setAllProducts((prev) => {
+            const next = { ...prev };
+            for (const [k, list] of results) {
+              if (!next[k]) next[k] = list;
             }
-          } else {
-            const res = await fetch(`/api/products/collections?section=${section.key}&limit=10`);
-            if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
-              productsData[section.key] = fallbackProducts.slice(0, 10);
-              continue;
-            }
-            const data = await res.json();
-            if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-              productsData[section.key] = data.data;
-            } else {
-              productsData[section.key] = fallbackProducts.slice(0, 10);
-            }
-          }
-        }
-
-        setAllProducts(productsData);
-        setProducts(productsData['sports'] || fallbackProducts.slice(0, 10));
+            return next;
+          });
+        }, 2500);
       } catch (error) {
         console.error('Failed to fetch products', error);
-      } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    fetchAllProducts();
-  }, []);
+    loadInitial();
+    return () => {
+      cancelled = true;
+      if (idleTimer) clearTimeout(idleTimer);
+    };
+  }, [extractLadiesProducts, fetchRatingsForProducts, fetchSectionProducts]);
 
-  // Update products when active section changes
+  // Update products immediately when switching tabs (or fetch on-demand if clicked before prefetch)
   useEffect(() => {
-    if (allProducts[activeSection]) {
-      setProducts(allProducts[activeSection]);
+    const cached = allProducts[activeSection];
+    if (cached) {
+      setProducts(cached);
+      fetchRatingsForProducts(cached);
+      return;
     }
-  }, [activeSection, allProducts]);
+    if (loading) return;
+
+    let cancelled = false;
+    setLoading(true);
+    fetchSectionProducts(activeSection).then((list) => {
+      if (cancelled) return;
+      setAllProducts((prev) => ({ ...prev, [activeSection]: list }));
+      setProducts(list);
+      setLoading(false);
+      fetchRatingsForProducts(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSection, allProducts, fetchRatingsForProducts, fetchSectionProducts, loading]);
 
   const scrollRafRef = useRef<number | null>(null);
 
@@ -849,9 +906,6 @@ export default function CollectionsSection() {
         : activeSection === 'new' ? 'NEW ARRIVALS'
           : 'LADIES';
 
-  const wrapperPadding = isMobile ? '0 16px' : '0 80px';
-  const cardGap = isMobile ? '12px' : '16px';
-
   return (
     <section id="collections" style={{
       background: '#ffffff',
@@ -879,15 +933,170 @@ export default function CollectionsSection() {
           -ms-overflow-style: none;
           scrollbar-width: none;
         }
+        .wn-cat-outer {
+          margin-top: -90px;
+          padding: 0 40px 28px;
+          width: 100%;
+          box-sizing: border-box;
+          position: relative;
+          background: transparent;
+        }
+        .wn-cat-strip {
+          display: flex;
+          gap: 18px;
+          overflow-x: visible;
+          scroll-behavior: smooth;
+          padding: 0 0 6px;
+          justify-content: center;
+          align-items: stretch;
+          width: 100%;
+          box-sizing: border-box;
+        }
+        .wn-cat-card {
+          border-radius: 10px;
+          padding: 18px 12px 14px;
+          flex: 1 1 0px;
+          max-width: 220px;
+          min-width: 180px;
+          min-height: 210px;
+          height: auto;
+          transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+        .wn-cat-card.is-active {
+          transform: translateY(-4px);
+        }
+        .wn-cat-img-box {
+          width: 100%;
+          height: 120px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          position: relative;
+          overflow: hidden;
+        }
+        .wn-cat-meta {
+          margin-top: 10px;
+          gap: 3px;
+        }
+        .wn-cat-label {
+          font-size: 11.5px;
+          letter-spacing: 0.1em;
+        }
+        .wn-cat-sub {
+          font-size: 9px;
+        }
+        .wn-sec-header {
+          padding: 0 80px;
+        }
+        .wn-sec-title {
+          font-size: 30px;
+        }
+        .wn-sec-sub {
+          font-size: 13px;
+        }
+        .wn-carousel-track {
+          display: flex;
+          gap: 16px;
+          overflow-x: auto;
+          padding: 0 80px;
+          scroll-behavior: smooth;
+          -webkit-overflow-scrolling: touch;
+          scroll-padding-left: 24px;
+          scroll-padding-right: 24px;
+        }
+        .wn-watch-card,
+        .wn-skel-card {
+          width: 290px;
+          min-width: 290px;
+          max-width: 290px;
+        }
+        .wn-watch-stage {
+          height: 276px;
+        }
+        .wn-card-img-layer {
+          padding: 22px;
+        }
+        .wn-watch-body {
+          padding: 18px 22px 22px;
+        }
+        .wn-watch-title {
+          font-size: 13px;
+        }
         @media (max-width: 768px) {
           .wn-card-fade {
             animation: none !important;
             opacity: 1 !important;
             transform: none !important;
           }
-        }
-        .wn-cat-card {
-          transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+          .wn-cat-outer {
+            margin-top: -24px;
+            padding: 0 12px 12px;
+          }
+          .wn-cat-strip {
+            gap: 8px;
+            overflow-x: auto;
+            padding: 0 8px 6px;
+            justify-content: flex-start;
+          }
+          .wn-cat-card {
+            border-radius: 8px;
+            padding: 8px 4px 7px;
+            flex: 0 0 92px;
+            max-width: 92px;
+            min-width: 92px;
+            min-height: 118px;
+            height: 118px;
+          }
+          .wn-cat-card.is-active {
+            transform: none;
+          }
+          .wn-cat-img-box {
+            height: 62px;
+          }
+          .wn-cat-meta {
+            margin-top: 4px;
+            gap: 1px;
+          }
+          .wn-cat-label {
+            font-size: 8.5px;
+            letter-spacing: 0.03em;
+          }
+          .wn-cat-sub {
+            font-size: 7px;
+          }
+          .wn-sec-header {
+            padding: 0 16px;
+          }
+          .wn-sec-title {
+            font-size: 22px;
+          }
+          .wn-sec-sub {
+            font-size: 12px;
+          }
+          .wn-carousel-track {
+            gap: 12px;
+            padding: 0 16px;
+            scroll-padding-left: 16px;
+            scroll-padding-right: 16px;
+          }
+          .wn-watch-card,
+          .wn-skel-card {
+            width: 224px;
+            min-width: 224px;
+            max-width: 224px;
+          }
+          .wn-watch-stage {
+            height: 210px;
+          }
+          .wn-card-img-layer {
+            padding: 14px;
+          }
+          .wn-watch-body {
+            padding: 14px 15px 18px;
+          }
+          .wn-watch-title {
+            font-size: 12.5px;
+          }
         }
         .wn-cat-card:hover {
           background: #ffffff !important;
@@ -920,30 +1129,8 @@ export default function CollectionsSection() {
       <div style={{ maxWidth: '1400px', margin: '0 auto', position: 'relative', zIndex: 30 }}>
 
         {/* Category Cards Selector Grid - Floating Over Hero Section */}
-        <div style={{
-          marginTop: isMobile ? '-24px' : '-90px',
-          padding: isMobile ? '0 12px 12px' : '0 40px 28px',
-          width: '100%',
-          boxSizing: 'border-box',
-          position: 'relative',
-          background: 'transparent',
-        }}>
-          <div
-            style={{
-              display: 'flex',
-              gap: isMobile ? '8px' : '18px',
-              overflowX: isMobile ? 'auto' : 'visible',
-              scrollBehavior: 'smooth',
-              paddingBottom: isMobile ? '6px' : '6px',
-              paddingLeft: isMobile ? '8px' : '0',
-              paddingRight: isMobile ? '8px' : '0',
-              justifyContent: isMobile ? 'flex-start' : 'center',
-              alignItems: 'stretch',
-              width: '100%',
-              boxSizing: 'border-box',
-            }}
-            className="hide-scrollbar"
-          >
+        <div className="wn-cat-outer">
+          <div className="wn-cat-strip hide-scrollbar">
             {CATEGORIES.map((cat) => {
               const isActive = activeSection === cat.key;
               return (
@@ -960,43 +1147,29 @@ export default function CollectionsSection() {
                       : 'rgba(255, 255, 255, 0.96)',
                     backdropFilter: 'blur(16px)',
                     WebkitBackdropFilter: 'blur(16px)',
-                    borderRadius: isMobile ? '8px' : '10px',
                     border: isActive ? '1.5px solid #8B6914' : '1px solid rgba(20, 20, 20, 0.08)',
                     boxShadow: isActive
                       ? '0 12px 30px rgba(139, 105, 20, 0.12)'
                       : '0 4px 16px rgba(20, 16, 10, 0.04)',
-                    padding: isMobile ? '8px 4px 7px' : '18px 12px 14px',
                     cursor: 'pointer',
                     outline: 'none',
-                    flex: isMobile ? '0 0 92px' : '1 1 0px',
-                    maxWidth: isMobile ? '92px' : '220px',
-                    minWidth: isMobile ? '92px' : '180px',
-                    minHeight: isMobile ? '118px' : '210px',
-                    height: isMobile ? '118px' : 'auto',
                     boxSizing: 'border-box',
-                    transition: 'all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94)',
-                    transform: (!isMobile && isActive) ? 'translateY(-4px)' : 'none',
                   }}
-                  className="wn-cat-card"
+                  className={`wn-cat-card${isActive ? ' is-active' : ''}`}
                 >
                   {/* Watch Image Area */}
-                  <span style={{
-                    width: '100%',
-                    height: isMobile ? '62px' : '120px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    position: 'relative',
-                    overflow: 'hidden',
-                  }}>
+                  <span className="wn-cat-img-box">
                     <Image
                       src={cat.image}
                       alt={cat.label}
-                      width={isMobile ? 80 : 160}
-                      height={isMobile ? 62 : 120}
+                      width={160}
+                      height={120}
+                      sizes="(max-width: 768px) 84px, 160px"
                       style={{
                         maxHeight: '100%',
                         maxWidth: '100%',
+                        width: 'auto',
+                        height: 'auto',
                         objectFit: 'contain',
                         transform: isActive ? 'scale(1.06)' : 'scale(1)',
                         transition: 'transform 0.4s ease',
@@ -1006,32 +1179,27 @@ export default function CollectionsSection() {
                   </span>
 
                   {/* Card Titles Inside at Bottom */}
-                  <span style={{
-                    marginTop: isMobile ? '4px' : '10px',
+                  <span className="wn-cat-meta" style={{
                     textAlign: 'center',
                     width: '100%',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    gap: isMobile ? '1px' : '3px',
                   }}>
-                    <span style={{
+                    <span className="wn-cat-label" style={{
                       display: 'block',
                       fontFamily: "'Jost', sans-serif",
-                      fontSize: isMobile ? '8.5px' : '11.5px',
                       fontWeight: 600,
                       textTransform: 'uppercase',
-                      letterSpacing: isMobile ? '0.03em' : '0.1em',
                       color: isActive ? '#141414' : 'rgba(20, 20, 20, 0.75)',
                       transition: 'color 0.3s ease',
                       lineHeight: 1.15,
                     }}>
                       {cat.label}
                     </span>
-                    <span style={{
+                    <span className="wn-cat-sub" style={{
                       display: 'block',
                       fontFamily: "'Jost', sans-serif",
-                      fontSize: isMobile ? '7px' : '9px',
                       fontWeight: 600,
                       textTransform: 'uppercase',
                       letterSpacing: '0.12em',
@@ -1048,19 +1216,17 @@ export default function CollectionsSection() {
         </div>
 
         {/* Section Header */}
-        <div style={{
+        <div className="wn-sec-header" style={{
           display: 'flex',
           alignItems: 'flex-end',
           justifyContent: 'space-between',
-          padding: isMobile ? '0 16px' : '0 80px',
           marginBottom: '26px',
           marginTop: '24px',
         }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              <h2 style={{
+              <h2 className="wn-sec-title" style={{
                 fontFamily: "'Cormorant Garamond', serif",
-                fontSize: isMobile ? '22px' : '30px',
                 fontWeight: 500,
                 textTransform: 'uppercase',
                 letterSpacing: '0.06em',
@@ -1072,9 +1238,8 @@ export default function CollectionsSection() {
               <div style={{ width: '32px', height: '1px', background: '#8B6914', opacity: 0.7 }} />
             </div>
             {activeSectionObj?.sub && (
-              <p style={{
+              <p className="wn-sec-sub" style={{
                 fontFamily: "'Jost', sans-serif",
-                fontSize: isMobile ? '12px' : '13px',
                 color: 'rgba(20, 20, 20, 0.52)',
                 margin: '4px 0 0',
                 letterSpacing: '0.015em',
@@ -1110,23 +1275,13 @@ export default function CollectionsSection() {
           {/* Scroll Container */}
           <div
             ref={scrollContainerRef}
-            style={{
-              display: 'flex',
-              gap: cardGap,
-              overflowX: 'auto',
-              padding: wrapperPadding,
-              scrollBehavior: 'smooth',
-              WebkitOverflowScrolling: 'touch',
-              scrollPaddingLeft: isMobile ? '16px' : '24px',
-              scrollPaddingRight: isMobile ? '16px' : '24px',
-            }}
-            className="hide-scrollbar"
+            className="wn-carousel-track hide-scrollbar"
           >
             {loading
               ? Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
               : (products && products.length > 0 ? (
                 products.map((p, i) => (
-                  <WatchCard key={p._id} product={p} index={i} />
+                  <WatchCard key={p._id} product={p} index={i} ratingData={ratingsMap[p._id]} />
                 ))
               ) : (
                 <div style={{
