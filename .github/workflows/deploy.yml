@@ -53,21 +53,25 @@ jobs:
             exit 1
           fi
 
-          echo "Attempting TCP connection probe to ${TARGET_HOST}:${TARGET_PORT} (timeout: 10s)..."
-          if timeout 10 bash -c "cat < /dev/null > /dev/tcp/${TARGET_HOST}/${TARGET_PORT}" 2>/dev/null; then
-            echo "SUCCESS: Port ${TARGET_PORT} on ${TARGET_HOST} is OPEN and reachable from GitHub Actions!"
-          else
-            echo "FAILED: Connection to ${TARGET_HOST}:${TARGET_PORT} timed out or was refused."
-            echo ""
-            echo "Troubleshooting Checkpoints:"
-            echo "1. Hostinger hPanel -> VPS -> Security -> Firewall:"
-            echo "   Make sure Port ${TARGET_PORT} (TCP) is ALLOWED from Any Source (0.0.0.0/0)."
-            echo "2. GitHub Secrets (Settings -> Secrets -> Actions):"
-            echo "   Ensure SSH_HOST is the raw IP or domain (e.g., 72.62.122.15) with NO http://, NO port, and NO trailing spaces."
-            echo "   Ensure SSH_PORT is 22 (or empty to default to 22)."
-            echo "3. On the VPS, ensure UFW/iptables allows incoming traffic on port ${TARGET_PORT}."
-            exit 1
-          fi
+          for attempt in 1 2 3; do
+            echo "Attempting TCP connection probe $attempt/3 to ${TARGET_HOST}:${TARGET_PORT} (timeout: 15s)..."
+            if timeout 15 bash -c "cat < /dev/null > /dev/tcp/${TARGET_HOST}/${TARGET_PORT}" 2>/dev/null; then
+              echo "SUCCESS: Port ${TARGET_PORT} on ${TARGET_HOST} is OPEN and reachable from GitHub Actions!"
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "FAILED: Connection to ${TARGET_HOST}:${TARGET_PORT} timed out or was refused after 3 attempts."
+          echo ""
+          echo "Troubleshooting Checkpoints:"
+          echo "1. Hostinger hPanel -> VPS -> Security -> Firewall:"
+          echo "   Make sure Port ${TARGET_PORT} (TCP) is ALLOWED from Any Source (0.0.0.0/0)."
+          echo "2. GitHub Secrets (Settings -> Secrets -> Actions):"
+          echo "   Ensure SSH_HOST is the raw IP or domain (e.g., 72.62.122.15) with NO http://, NO port, and NO trailing spaces."
+          echo "   Ensure SSH_PORT is 22 (or empty to default to 22)."
+          echo "3. On the VPS, ensure UFW/iptables allows incoming traffic on port ${TARGET_PORT}."
+          exit 1
 
       - name: SSH Deploy & Build
         uses: appleboy/ssh-action@v1.0.3
@@ -102,8 +106,14 @@ jobs:
             echo "Building application..."
             npm run build
 
-            echo "Restarting PM2..."
-            pm2 restart winsorbrand --update-env || pm2 restart all --update-env
+            echo "Reloading PM2 with ecosystem.config.js (instances: 2, 650M cap)..."
+            pm2 delete winsorbrand 2>/dev/null || true
+            pm2 start ecosystem.config.js --update-env
             pm2 save
+
+            echo "Verifying Winsor health..."
+            sleep 3
+            curl -fsS http://127.0.0.1:3000/api/health
+            echo ""
 
             echo "Deployment completed successfully!"
