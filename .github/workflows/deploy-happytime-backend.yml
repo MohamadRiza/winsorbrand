@@ -1,0 +1,163 @@
+name: Deploy HappyTime Backend (Pull & Restart on Shared VPS)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/deploy-happytime-backend.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy-happytime-backend:
+    name: Pull & Restart HappyTime Backend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Test VPS SSH Connectivity (with retries)
+        run: |
+          TARGET_HOST="${{ secrets.SSH_HOST }}"
+          TARGET_PORT="${{ secrets.SSH_PORT || 22 }}"
+          for attempt in 1 2 3; do
+            echo "Connectivity check attempt $attempt/3 to ${TARGET_HOST}:${TARGET_PORT}..."
+            if timeout 15 bash -c "cat < /dev/null > /dev/tcp/${TARGET_HOST}/${TARGET_PORT}" 2>/dev/null; then
+              echo "SUCCESS: Port ${TARGET_PORT} is reachable!"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "FAILED: Could not reach ${TARGET_HOST}:${TARGET_PORT} after 3 attempts."
+          exit 1
+
+      - name: SSH Pull & Restart HappyTime Backend
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          timeout: 60s
+          command_timeout: 10m
+          script: |
+            set -euo pipefail
+
+            # Ensure Node/NVM/PM2 are in PATH
+            if [ -d "$HOME/.nvm/versions/node" ]; then
+              LATEST_NODE=$(ls -1 "$HOME/.nvm/versions/node" | sort -V | tail -n 1 || true)
+              if [ -n "$LATEST_NODE" ]; then
+                export PATH="$HOME/.nvm/versions/node/$LATEST_NODE/bin:$PATH"
+              fi
+            fi
+            export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
+
+            echo "=== 1. Discovering HappyTime Backend directory & PM2 app ==="
+            BACKEND_DIR=""
+            PM2_APP_NAME=""
+
+            if command -v pm2 >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
+              DISCOVERED=$(node -e '
+                const { execSync } = require("child_process");
+                try {
+                  const list = JSON.parse(execSync("pm2 jlist", { encoding: "utf8" }));
+                  const match = list.find(p => {
+                    const cwd = String(p.pm2_env?.pm_cwd || "").toLowerCase();
+                    const exec = String(p.pm2_env?.pm_exec_path || "").toLowerCase();
+                    const name = String(p.name || "").toLowerCase();
+                    if (cwd.includes("winsor") || name.includes("winsor")) return false;
+                    return (
+                      cwd.includes("happy") ||
+                      exec.includes("happy") ||
+                      name.includes("happy") ||
+                      exec.endsWith("/server.js")
+                    );
+                  });
+                  if (match) {
+                    console.log((match.pm2_env?.pm_cwd || "") + "|" + (match.name || ""));
+                  }
+                } catch {}
+              ' 2>/dev/null || true)
+              BACKEND_DIR=$(echo "$DISCOVERED" | cut -d'|' -f1)
+              PM2_APP_NAME=$(echo "$DISCOVERED" | cut -d'|' -f2)
+            fi
+
+            if [ -z "$BACKEND_DIR" ] || [ ! -d "$BACKEND_DIR/.git" ]; then
+              for candidate in \
+                "/var/www/Happy_Time_Backend" \
+                "/var/www/happy_time_backend" \
+                "/var/www/happytime-backend" \
+                "/var/www/happytime/Happy_Time_Backend" \
+                "/var/www/happytime-api" \
+                "/var/www/backend" \
+                "/root/Happy_Time_Backend" \
+                "$HOME/Happy_Time_Backend" \
+                "$HOME/backend"; do
+                if [ -d "$candidate/.git" ] && [ -f "$candidate/server.js" ]; then
+                  BACKEND_DIR="$candidate"
+                  break
+                fi
+              done
+            fi
+
+            if [ -z "$BACKEND_DIR" ] || [ ! -d "$BACKEND_DIR/.git" ] || [ ! -f "$BACKEND_DIR/server.js" ]; then
+              echo "ERROR: Could not locate Happy_Time_Backend git directory on VPS!"
+              pm2 list || true
+              ls -la /var/www || true
+              exit 1
+            fi
+
+            cd "$BACKEND_DIR"
+            echo "Found Backend Dir: $BACKEND_DIR"
+            echo "Found PM2 App Name: ${PM2_APP_NAME:-<not detected>}"
+
+            # Safety guard: confirm this git repo is genuinely Happy_Time_Backend
+            REMOTE_URL=$(git remote get-url origin 2>/dev/null || true)
+            echo "Git origin: $REMOTE_URL"
+            if ! echo "$REMOTE_URL" | grep -qi "Happy_Time_Backend"; then
+              echo "ERROR: Directory $BACKEND_DIR does not point to Happy_Time_Backend ($REMOTE_URL). Aborting for safety."
+              exit 1
+            fi
+
+            OLD_HEAD=$(git rev-parse HEAD)
+            OLD_PKG_HASH=$(sha256sum package.json package-lock.json 2>/dev/null | sha256sum | awk '{print $1}' || true)
+
+            echo "=== 2. Pulling latest Happy_Time_Backend (preserving .env & uploads) ==="
+            git fetch origin main
+            if ! git pull --ff-only origin main; then
+              echo "Non-fast-forward or local tracked diff detected; resetting tracked files cleanly to origin/main..."
+              git reset --hard origin/main
+            fi
+            NEW_HEAD=$(git rev-parse HEAD)
+            echo "Updated commit: $OLD_HEAD -> $NEW_HEAD"
+
+            NEW_PKG_HASH=$(sha256sum package.json package-lock.json 2>/dev/null | sha256sum | awk '{print $1}' || true)
+            if [ "$OLD_PKG_HASH" != "$NEW_PKG_HASH" ]; then
+              echo "Dependencies changed; running npm install --omit=dev..."
+              npm install --omit=dev
+            else
+              echo "package.json unchanged; skipping npm install."
+            fi
+
+            echo "=== 3. Syntax verification before restart ==="
+            node --check server.js
+            node --check routes/productRoutes.js
+            node --check utils/cleanup.js
+            node --check models/Product.js
+
+            echo "=== 4. Restarting HappyTime Backend in PM2 ==="
+            if [ -n "$PM2_APP_NAME" ]; then
+              pm2 restart "$PM2_APP_NAME" --update-env
+            else
+              pm2 start ecosystem.config.js --update-env
+            fi
+            pm2 save
+
+            echo "=== 5. Verifying live health ==="
+            sleep 3
+            curl -fsS https://happytimeonline.com/api/health
+            echo ""
+
+            echo "=== 6. VPS Resource Snapshot ==="
+            free -h || true
+            df -h / || true
+            pm2 list || true

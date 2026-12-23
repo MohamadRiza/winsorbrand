@@ -3,6 +3,8 @@ name: CI/CD Pipeline to Hostinger VPS
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - '.github/workflows/deploy-happytime-backend.yml'
 
 jobs:
   build-and-test:
