@@ -21,26 +21,53 @@ const PRESETS = [
   { slug: 'esala-perahera', label: 'Esala Perahera', emoji: '🐘', sortOrder: 12 },
 ];
 
+let seedPresetsPromise: Promise<void> | null = null;
+
+async function ensurePresetsSeededOnce() {
+  if (!seedPresetsPromise) {
+    seedPresetsPromise = (async () => {
+      const existing = await GiftCategory.find(
+        { slug: { $in: PRESETS.map((p) => p.slug) } },
+        { slug: 1 }
+      ).lean();
+      const existingSlugs = new Set(existing.map((c: any) => c.slug));
+      const missing = PRESETS.filter((p) => !existingSlugs.has(p.slug));
+      if (missing.length > 0) {
+        await GiftCategory.bulkWrite(
+          missing.map((preset) => ({
+            updateOne: {
+              filter: { slug: preset.slug },
+              update: {
+                $setOnInsert: {
+                  slug: preset.slug,
+                  label: preset.label,
+                  emoji: preset.emoji,
+                  sortOrder: preset.sortOrder,
+                  isActive: true,
+                },
+              },
+              upsert: true,
+            },
+          })),
+          { ordered: false }
+        );
+      }
+    })().catch((err) => {
+      seedPresetsPromise = null;
+      throw err;
+    });
+  }
+  await seedPresetsPromise;
+}
+
 export async function GET(req: NextRequest) {
   try {
     await connectDB();
-
-    // Auto-seed presets if they don't exist
-    for (const preset of PRESETS) {
-      const exists = await GiftCategory.findOne({ slug: preset.slug });
-      if (!exists) {
-        await GiftCategory.create({
-          slug: preset.slug,
-          label: preset.label,
-          emoji: preset.emoji,
-          sortOrder: preset.sortOrder,
-          isActive: true,
-        });
-      }
-    }
+    await ensurePresetsSeededOnce();
 
     const { searchParams } = new URL(req.url);
     const showAll = searchParams.get('all') === 'true';
+    const isAdmin = Boolean(req.cookies.get('admin_access_token')?.value);
 
     const filter = showAll ? {} : { isActive: true };
 
@@ -48,7 +75,14 @@ export async function GET(req: NextRequest) {
       .find(filter)
       .sort({ sortOrder: 1, createdAt: 1 })
       .lean();
-    return NextResponse.json({ success: true, data: categories });
+    return NextResponse.json(
+      { success: true, data: categories },
+      {
+        headers: showAll || isAdmin
+          ? { 'Cache-Control': 'no-store' }
+          : { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' },
+      }
+    );
   } catch (error) {
     return NextResponse.json({ success: false, error: String(error) }, { status: 500 });
   }
