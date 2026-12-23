@@ -1,5 +1,22 @@
 'use client';
 
+import {
+  trackGaAddPaymentInfo,
+  trackGaAddToCart,
+  trackGaAddToWishlist,
+  trackGaBeginCheckout,
+  trackGaBuyNowClick,
+  trackGaCheckoutAuthChoice,
+  trackGaContact,
+  trackGaFindLocation,
+  trackGaLead,
+  trackGaPurchase,
+  trackGaSearch,
+  trackGaSignUp,
+  trackGaSubmitApplication,
+  trackGaViewItem,
+} from '@/lib/googleAnalytics';
+
 const INTERNAL_PORTAL_RE = /^\/(admin|staff)(\/|$)/;
 const DEFAULT_CURRENCY = 'LKR';
 
@@ -116,7 +133,7 @@ export function trackMetaCustomEvent(
 export function trackViewContent(item: MetaPixelLineItem): boolean {
   if (!item?.id) return false;
   const price = toSafeMoney(item.price);
-  return trackMetaStandardEvent('ViewContent', {
+  const metaSent = trackMetaStandardEvent('ViewContent', {
     content_ids: [String(item.id)],
     content_name: item.name,
     content_category: item.category,
@@ -127,13 +144,15 @@ export function trackViewContent(item: MetaPixelLineItem): boolean {
     model_no: item.modelNo,
     variant: item.variant,
   });
+  const gaSent = trackGaViewItem(item);
+  return metaSent || gaSent;
 }
 
 export function trackAddToCart(item: MetaPixelLineItem): boolean {
   if (!item?.id) return false;
   const quantity = toSafeQty(item.quantity);
   const unitPrice = toSafeMoney(item.price);
-  return trackMetaStandardEvent('AddToCart', {
+  const metaSent = trackMetaStandardEvent('AddToCart', {
     content_ids: [String(item.id)],
     content_name: item.name,
     content_category: item.category,
@@ -145,12 +164,14 @@ export function trackAddToCart(item: MetaPixelLineItem): boolean {
     model_no: item.modelNo,
     variant: item.variant,
   });
+  const gaSent = trackGaAddToCart(item);
+  return metaSent || gaSent;
 }
 
 export function trackAddToWishlist(item: MetaPixelLineItem): boolean {
   if (!item?.id) return false;
   const price = item.price !== undefined ? toSafeMoney(item.price) : undefined;
-  return trackMetaStandardEvent('AddToWishlist', {
+  const metaSent = trackMetaStandardEvent('AddToWishlist', {
     content_ids: [String(item.id)],
     content_name: item.name,
     content_category: item.category,
@@ -158,6 +179,8 @@ export function trackAddToWishlist(item: MetaPixelLineItem): boolean {
     value: price,
     currency: price !== undefined ? DEFAULT_CURRENCY : undefined,
   });
+  const gaSent = trackGaAddToWishlist(item);
+  return metaSent || gaSent;
 }
 
 export function trackBuyNowClick(
@@ -166,7 +189,7 @@ export function trackBuyNowClick(
   if (!item?.id) return false;
   const quantity = toSafeQty(item.quantity);
   const unitPrice = toSafeMoney(item.price);
-  return trackMetaCustomEvent('BuyNowClick', {
+  const metaSent = trackMetaCustomEvent('BuyNowClick', {
     content_ids: [String(item.id)],
     content_name: item.name,
     content_category: item.category,
@@ -179,6 +202,8 @@ export function trackBuyNowClick(
     variant: item.variant,
     user_type: item.userType,
   });
+  const gaSent = trackGaBuyNowClick(item);
+  return metaSent || gaSent;
 }
 
 export function trackInitiateCheckout(params: {
@@ -190,12 +215,14 @@ export function trackInitiateCheckout(params: {
 }): boolean {
   if (!params.items || params.items.length === 0) return false;
   const base = buildItemsPayload(params.items, params.value);
-  return trackMetaStandardEvent('InitiateCheckout', {
+  const metaSent = trackMetaStandardEvent('InitiateCheckout', {
     ...base,
     checkout_flow: params.checkoutFlow,
     user_type: params.userType,
     coupon_code: params.couponCode || undefined,
   });
+  const gaSent = trackGaBeginCheckout(params);
+  return metaSent || gaSent;
 }
 
 export function trackCheckoutAuthChoice(params: {
@@ -209,10 +236,12 @@ export function trackCheckoutAuthChoice(params: {
     params.choice === 'sign_in_register'
       ? 'CheckoutSignInClick'
       : 'CheckoutContinueAsGuest';
-  return trackMetaCustomEvent(eventName, {
+  const metaSent = trackMetaCustomEvent(eventName, {
     ...base,
     checkout_source: params.checkoutSource || 'guest_buy_now',
   });
+  const gaSent = trackGaCheckoutAuthChoice(params);
+  return metaSent || gaSent;
 }
 
 export function trackAddPaymentInfo(params: {
@@ -224,12 +253,14 @@ export function trackAddPaymentInfo(params: {
 }): boolean {
   if (!params.items || params.items.length === 0) return false;
   const base = buildItemsPayload(params.items, params.value);
-  return trackMetaStandardEvent('AddPaymentInfo', {
+  const metaSent = trackMetaStandardEvent('AddPaymentInfo', {
     ...base,
     payment_method: params.paymentMethod,
     checkout_flow: params.checkoutFlow,
     coupon_code: params.couponCode || undefined,
   });
+  const gaSent = trackGaAddPaymentInfo(params);
+  return metaSent || gaSent;
 }
 
 export function trackPurchase(params: {
@@ -243,8 +274,10 @@ export function trackPurchase(params: {
   const ref = String(params.orderRef || '').trim();
   if (!ref) return false;
 
+  const gaSent = trackGaPurchase(params);
+
   const storageKey = `winsor_meta_purchase_${ref}`;
-  if (trackedPurchaseRefs.has(ref)) return false;
+  if (trackedPurchaseRefs.has(ref)) return gaSent;
 
   if (typeof window !== 'undefined') {
     try {
@@ -253,7 +286,7 @@ export function trackPurchase(params: {
         window.localStorage.getItem(storageKey) === '1'
       ) {
         trackedPurchaseRefs.add(ref);
-        return false;
+        return gaSent;
       }
     } catch {
       // Storage may be unavailable in strict privacy modes
@@ -261,7 +294,7 @@ export function trackPurchase(params: {
   }
 
   const base = buildItemsPayload(params.items || [], params.value);
-  const sent = trackMetaStandardEvent(
+  const metaSent = trackMetaStandardEvent(
     'Purchase',
     {
       ...base,
@@ -273,7 +306,7 @@ export function trackPurchase(params: {
     { eventID: `purchase_${ref}` }
   );
 
-  if (sent) {
+  if (metaSent) {
     trackedPurchaseRefs.add(ref);
     if (typeof window !== 'undefined') {
       try {
@@ -285,17 +318,19 @@ export function trackPurchase(params: {
     }
   }
 
-  return sent;
+  return metaSent || gaSent;
 }
 
 export function trackSearch(searchString: string, resultsCount?: number): boolean {
   const query = searchString.trim();
   if (query.length < 2) return false;
-  return trackMetaStandardEvent('Search', {
+  const metaSent = trackMetaStandardEvent('Search', {
     search_string: query,
     content_category: 'Watches',
     results_count: resultsCount,
   });
+  const gaSent = trackGaSearch(query, resultsCount);
+  return metaSent || gaSent;
 }
 
 export function trackContact(params: {
@@ -304,7 +339,7 @@ export function trackContact(params: {
   productId?: string;
   price?: number;
 }): boolean {
-  return trackMetaStandardEvent('Contact', {
+  const metaSent = trackMetaStandardEvent('Contact', {
     contact_channel: params.channel,
     content_name: params.contentName,
     content_ids: params.productId ? [params.productId] : undefined,
@@ -312,19 +347,25 @@ export function trackContact(params: {
     value: params.price !== undefined ? toSafeMoney(params.price) : undefined,
     currency: params.price !== undefined ? DEFAULT_CURRENCY : undefined,
   });
+  const gaSent = trackGaContact(params);
+  return metaSent || gaSent;
 }
 
 export function trackLead(contentName = 'VIP Newsletter'): boolean {
-  return trackMetaStandardEvent('Lead', {
+  const metaSent = trackMetaStandardEvent('Lead', {
     content_name: contentName,
   });
+  const gaSent = trackGaLead(contentName);
+  return metaSent || gaSent;
 }
 
 export function trackSubmitApplication(jobTitle: string, vacancyId?: string): boolean {
-  return trackMetaStandardEvent('SubmitApplication', {
+  const metaSent = trackMetaStandardEvent('SubmitApplication', {
     content_name: jobTitle || 'Career Application',
     vacancy_id: vacancyId,
   });
+  const gaSent = trackGaSubmitApplication(jobTitle, vacancyId);
+  return metaSent || gaSent;
 }
 
 export function trackFindLocation(params: {
@@ -332,33 +373,37 @@ export function trackFindLocation(params: {
   locationName?: string;
   city?: string;
 }): boolean {
-  return trackMetaStandardEvent('FindLocation', {
+  const metaSent = trackMetaStandardEvent('FindLocation', {
     action: params.action,
     content_name: params.locationName || 'Winsor Boutique',
     city: params.city,
   });
+  const gaSent = trackGaFindLocation(params);
+  return metaSent || gaSent;
 }
 
 export function trackCompleteRegistration(userId: string): boolean {
   const id = String(userId || '').trim();
   if (!id || typeof window === 'undefined') return false;
 
+  const gaSent = trackGaSignUp(id);
+
   const storageKey = `winsor_meta_reg_${id}`;
   try {
     if (window.localStorage.getItem(storageKey) === '1') {
-      return false;
+      return gaSent;
     }
   } catch {
     // Ignore storage read errors
   }
 
-  const sent = trackMetaStandardEvent(
+  const metaSent = trackMetaStandardEvent(
     'CompleteRegistration',
     { status: 'registered' },
     { eventID: `reg_${id}` }
   );
 
-  if (sent) {
+  if (metaSent) {
     try {
       window.localStorage.setItem(storageKey, '1');
     } catch {
@@ -366,5 +411,5 @@ export function trackCompleteRegistration(userId: string): boolean {
     }
   }
 
-  return sent;
+  return metaSent || gaSent;
 }

@@ -7,6 +7,7 @@ import LayoutShell from '@/components/LayoutShell';
 import { ClerkProvider } from '@clerk/nextjs';
 import WinsorToaster from '@/components/WinsorToaster';
 import MetaPixel from '@/components/MetaPixel';
+import GoogleAnalytics from '@/components/GoogleAnalytics';
 
 // Run validation in development
 if (process.env.NODE_ENV === 'development') {
@@ -15,6 +16,7 @@ if (process.env.NODE_ENV === 'development') {
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://winsorbrand.com';
 const metaPixelId = (process.env.NEXT_PUBLIC_META_PIXEL_ID || '1891893468826684').replace(/[^0-9]/g, '');
+const gaMeasurementId = (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || 'G-F2GDX19NEW').replace(/[^A-Za-z0-9-]/g, '');
 
 export const viewport: Viewport = {
   themeColor: '#FFFFFF',
@@ -188,6 +190,30 @@ export default function RootLayout({
               }}
             />
           ) : null}
+          {gaMeasurementId ? (
+            <script
+              id="google-analytics-base"
+              dangerouslySetInnerHTML={{
+                __html: `
+                  if (/^\\/(admin|staff)(\\/|$)/.test(window.location.pathname)) {
+                    window['ga-disable-${gaMeasurementId}'] = true;
+                  } else {
+                    window['ga-disable-${gaMeasurementId}'] = false;
+                    window.dataLayer = window.dataLayer || [];
+                    function gtag(){dataLayer.push(arguments);}
+                    window.gtag = gtag;
+                    var gs = document.createElement('script');
+                    gs.async = true;
+                    gs.src = 'https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}';
+                    document.head.appendChild(gs);
+                    gtag('js', new Date());
+                    gtag('config', '${gaMeasurementId}');
+                    window.__winsorGaBooted = true;
+                  }
+                `,
+              }}
+            />
+          ) : null}
         </head>
         <body style={{ backgroundColor: '#FFFFFF', color: '#141414' }}>
           <CurrencyProvider>
@@ -199,6 +225,7 @@ export default function RootLayout({
             </CartProvider>
           </CurrencyProvider>
           <MetaPixel />
+          <GoogleAnalytics />
         </body>
       </html>
     </ClerkProvider>
