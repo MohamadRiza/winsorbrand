@@ -14,21 +14,6 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Test VPS SSH Connectivity (with retries)
-        run: |
-          TARGET_HOST="${{ secrets.SSH_HOST }}"
-          TARGET_PORT="${{ secrets.SSH_PORT || 22 }}"
-          for attempt in 1 2 3; do
-            echo "Connectivity check attempt $attempt/3 to ${TARGET_HOST}:${TARGET_PORT}..."
-            if timeout 15 bash -c "cat < /dev/null > /dev/tcp/${TARGET_HOST}/${TARGET_PORT}" 2>/dev/null; then
-              echo "SUCCESS: Port ${TARGET_PORT} is reachable!"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "FAILED: Could not reach ${TARGET_HOST}:${TARGET_PORT} after 3 attempts."
-          exit 1
-
       - name: SSH Pull & Restart HappyTime Backend
         uses: appleboy/ssh-action@v1.0.3
         with:
