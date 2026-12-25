@@ -5,11 +5,15 @@ import WatchbyGender from "@/components/WatchbyGender/WatchbyGender";
 import WatchShowcase from "@/components/WatchShowcase/WatchShowcase";
 import Watch3DAssembly from "@/components/Watch3DAssembly/Watch3DAssembly";
 import BenefitsBanner from "@/components/BenefitsBanner/BenefitsBanner";
+import HomePromoPopup from "@/components/HomePromoPopup/HomePromoPopup";
 
 // app/page.tsx
 export default function Home() {
   return (
     <main>
+      {/* Home-only Promotional Welcome Popup (auto-closes after 8s, once per session) */}
+      <HomePromoPopup />
+
       {/* Immersive 3D Watch Scroll Assembly Section (Now acting as Hero) */}
       <Watch3DAssembly />
 
