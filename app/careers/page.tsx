@@ -70,7 +70,6 @@ export default function CareersPage() {
   return (
     <div className="min-h-screen bg-[#ffffff] text-[#141414] flex flex-col" style={{ fontFamily: "'Jost', sans-serif" }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Jost:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&display=swap');
       `}</style>
       <Navbar />
 

@@ -505,7 +505,6 @@ export default function ProfilePage() {
   const wishlistedProducts = allProducts.filter(p => wishlistIds.includes(p._id));
 
   const profileStyles = `
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Jost:wght@300;400;500;600;700&display=swap');
 
         .profile-page-container {
           background-color: #FBFBFC;

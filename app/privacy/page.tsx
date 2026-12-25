@@ -56,7 +56,6 @@ export default function PrivacyPolicyPage() {
   return (
     <div style={{ background: CREAM, color: INK, minHeight: '100vh', padding: '130px 24px 90px', fontFamily: "'Jost', sans-serif" }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Jost:wght@300;400;500;600;700&display=swap');
 
         .legal-page-container {
           max-width: 1200px;

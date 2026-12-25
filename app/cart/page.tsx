@@ -667,7 +667,6 @@ export default function CartPage() {
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600;700&family=Jost:wght@300;400;500;600&display=swap');
 
         .cart-container {
           background-color: #FFFFFF;

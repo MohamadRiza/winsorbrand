@@ -289,7 +289,6 @@ export default function AdminCouponsPage() {
       >
       {/* Font Imports & Keyframes */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Jost:wght@300;400;500;600;700&display=swap');
         
         .slider-wrapper { position: relative; }
         input[type=range] {

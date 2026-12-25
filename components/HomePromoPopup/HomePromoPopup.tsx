@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 const STORAGE_KEY = 'winsor_home_promo_diary_v1';
-const SHOW_DELAY_MS = 650;
+const SHOW_DELAY_MS = 1000;
 const AUTO_CLOSE_MS = 8000;
 const FADE_OUT_MS = 260;
 

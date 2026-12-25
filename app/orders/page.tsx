@@ -280,7 +280,6 @@ export default function CustomerOrdersPage() {
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=Jost:wght@300;400;500;600;700&display=swap');
 
         .orders-container {
           background-color: #FFFFFF;

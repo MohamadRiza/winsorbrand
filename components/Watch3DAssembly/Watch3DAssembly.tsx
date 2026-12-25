@@ -34,7 +34,7 @@ export default function Watch3DAssembly() {
       cta: "EXPLORE COLLECTION",
       link: "#collections",
       image: "/winsor_hero_backgroundremoved.webp",
-      bgImage: "/hero_silk_pearl.jpg"
+      bgImage: "/hero_silk_pearl.webp"
     },
     {
       preTitle: "THE HERITAGE SERIES",
@@ -43,7 +43,7 @@ export default function Watch3DAssembly() {
       cta: "VIEW HERITAGE",
       link: "#collections",
       image: "/winsor_hero_backgroundremoved_sport.webp",
-      bgImage: "/hero_silk_greige.jpg"
+      bgImage: "/hero_silk_greige.webp"
     },
     {
       preTitle: "THE MASTER COLLECTION",
@@ -154,6 +154,7 @@ export default function Watch3DAssembly() {
         muted
         playsInline
         preload="none"
+        aria-hidden="true"
         className="absolute inset-0 w-full h-full object-cover"
         src={videoLoaded ? "/watch_smoke_vid.webm" : undefined}
         style={{
@@ -162,7 +163,9 @@ export default function Watch3DAssembly() {
           transition: 'opacity 0.8s ease-in-out, visibility 0.8s',
           zIndex: 1
         }}
-      />
+      >
+        <track kind="captions" src="data:text/vtt,WEBVTT" label="Ambient visual backdrop" />
+      </video>
 
       {isDarkSlide && (
         <div
@@ -192,7 +195,7 @@ export default function Watch3DAssembly() {
           }}
         >
           <Image
-            src="/hero_silk_pearl.jpg"
+            src="/hero_silk_pearl.webp"
             alt="Winsor Classic Luxury Silk Backdrop"
             fill
             priority
@@ -216,7 +219,7 @@ export default function Watch3DAssembly() {
         >
           {slide1Loaded && (
             <Image
-              src="/hero_silk_greige.jpg"
+              src="/hero_silk_greige.webp"
               alt="Winsor Sport Platinum Silk Backdrop"
               fill
               priority={false}
@@ -760,14 +763,17 @@ export default function Watch3DAssembly() {
           30% { opacity: 1; }
           100% { opacity: 0; transform: translate(-50%, 10px); }
         }
+        .wn-caret-slot {
+          position: relative;
+        }
         .wn-caret-slot[data-caret="idle"]::after,
         .wn-caret-slot[data-caret="moving"]::after {
           content: "";
-          display: inline-block;
+          position: absolute;
+          left: calc(100% + 3px);
+          top: 0.14em;
           width: var(--wn-caret-w, 2px);
           height: 0.86em;
-          vertical-align: -0.09em;
-          margin-left: 3px;
           border-radius: 1px;
           background: var(--wn-caret-bg);
           box-shadow: var(--wn-caret-glow);
@@ -777,7 +783,7 @@ export default function Watch3DAssembly() {
         }
         .wn-caret-slot--italic[data-caret="idle"]::after,
         .wn-caret-slot--italic[data-caret="moving"]::after {
-          margin-left: 4px;
+          left: calc(100% + 5px);
         }
         .wn-caret-spacer::after {
           opacity: 0 !important;
