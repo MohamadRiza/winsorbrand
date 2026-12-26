@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useClerk, SignInButton } from '@clerk/nextjs';
 import toast from 'react-hot-toast';
@@ -17,6 +17,13 @@ import {
   normalizeCouponInput,
   validateCouponCodeRequest,
 } from '@/lib/couponClient';
+import {
+  createCheckoutLeadSessionId,
+  hasCapturableLeadData,
+  sendCheckoutLead,
+  CheckoutLeadPayload,
+  CheckoutLeadStageClient,
+} from '@/lib/checkoutLeadClient';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 export interface GuestCheckoutItem {
@@ -119,10 +126,15 @@ export default function GuestCheckoutModal({
   });
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const leadSessionIdRef = useRef<string>('');
+  const latestLeadRef = useRef<CheckoutLeadPayload | null>(null);
 
   // Reset on open
   useEffect(() => {
     if (isOpen) {
+      leadSessionIdRef.current = createCheckoutLeadSessionId(
+        checkoutSource === 'guest_cart' ? 'gc' : 'gb'
+      );
       setStep('choice');
       setErrorMsg('');
       setOrderRef('');
@@ -155,6 +167,108 @@ export default function GuestCheckoutModal({
     }
     return () => { document.body.style.overflow = ''; };
   }, [isOpen]);
+
+  // ── Non-blocking Checkout Lead Snapshot & Autosave (abandoned + completed) ──
+  const leadSubtotal = items.reduce((acc, i) => acc + i.price * i.quantity, 0);
+  const { discountAmount: leadDiscount, finalTotal: leadFinalTotal } = computeCouponTotals(
+    leadSubtotal,
+    localCoupon?.discountPercent
+  );
+  const resolvedCountryName =
+    COUNTRIES.find(c => c.code === form.country)?.name || form.country;
+  const resolvedStage: CheckoutLeadStageClient =
+    step === 'success'
+      ? 'order_placed'
+      : step === 'payment'
+        ? 'payment'
+        : step === 'summary'
+          ? 'review'
+          : 'delivery_form';
+
+  const currentLeadPayload: CheckoutLeadPayload = {
+    sessionId: leadSessionIdRef.current,
+    source: checkoutSource === 'guest_cart' ? 'cart_guest' : 'buy_now_guest',
+    stage: resolvedStage,
+    customer: {
+      name: form.name.trim(),
+      email: form.email.trim().toLowerCase(),
+      mobileCode: form.mobileCode,
+      mobile: form.mobile.trim(),
+      address: form.address.trim(),
+      city: form.city.trim(),
+      postalCode: form.postalCode.trim(),
+      country: resolvedCountryName,
+    },
+    items: items.map(i => ({
+      productId: i.productId,
+      productTitle: i.productTitle,
+      productModelNo: i.productModelNo,
+      productThumbnail: i.productThumbnail,
+      colorVariant: i.colorVariant || '',
+      quantity: i.quantity,
+      price: i.price,
+    })),
+    subtotal: leadSubtotal,
+    couponCode: localCoupon?.code || null,
+    discountAmount: leadDiscount,
+    finalTotal: leadFinalTotal,
+    paymentMethod: step === 'payment' || step === 'success' ? payMethod : null,
+    orderRef: orderRef || null,
+  };
+  latestLeadRef.current = currentLeadPayload;
+
+  // Debounced autosave while typing delivery details (captures without clicking submit)
+  useEffect(() => {
+    if (!isOpen || !leadSessionIdRef.current) return;
+    if (!hasCapturableLeadData(latestLeadRef.current?.customer)) return;
+
+    const timer = setTimeout(() => {
+      if (latestLeadRef.current) {
+        sendCheckoutLead(latestLeadRef.current);
+      }
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [
+    isOpen,
+    step,
+    form.name,
+    form.email,
+    form.mobileCode,
+    form.mobile,
+    form.address,
+    form.city,
+    form.postalCode,
+    form.country,
+    localCoupon?.code,
+    payMethod,
+  ]);
+
+  // Flush via sendBeacon if customer switches tab or closes browser before debounce completes
+  useEffect(() => {
+    if (!isOpen) return;
+    const flushBeacon = () => {
+      if (latestLeadRef.current && hasCapturableLeadData(latestLeadRef.current.customer)) {
+        sendCheckoutLead(latestLeadRef.current, { beacon: true });
+      }
+    };
+    const handleVis = () => {
+      if (document.visibilityState === 'hidden') flushBeacon();
+    };
+    window.addEventListener('pagehide', flushBeacon);
+    document.addEventListener('visibilitychange', handleVis);
+    return () => {
+      window.removeEventListener('pagehide', flushBeacon);
+      document.removeEventListener('visibilitychange', handleVis);
+    };
+  }, [isOpen]);
+
+  const handleCloseWithLeadFlush = () => {
+    if (latestLeadRef.current && hasCapturableLeadData(latestLeadRef.current.customer)) {
+      sendCheckoutLead(latestLeadRef.current, { beacon: true });
+    }
+    onClose();
+  };
 
   if (!isOpen) return null;
 
@@ -308,7 +422,19 @@ export default function GuestCheckoutModal({
           throw new Error('Unexpected payment gateway URL.');
         }
 
-        setOrderRef(checkoutData.data.orderRef || '');
+        const nextOrderRef = checkoutData.data.orderRef || '';
+        setOrderRef(nextOrderRef);
+        if (latestLeadRef.current) {
+          sendCheckoutLead(
+            {
+              ...latestLeadRef.current,
+              stage: 'payment_initiated',
+              paymentMethod: 'card',
+              orderRef: nextOrderRef || null,
+            },
+            { beacon: true }
+          );
+        }
         isRedirecting = true;
         toast.loading('Redirecting to Payments.lk secure checkout...');
         window.location.assign(checkoutUrl);
@@ -348,7 +474,19 @@ export default function GuestCheckoutModal({
           throw new Error(kokoData.error || 'Failed to initiate Koko checkout.');
         }
 
-        setOrderRef(kokoData.data.orderRef || '');
+        const nextOrderRef = kokoData.data.orderRef || '';
+        setOrderRef(nextOrderRef);
+        if (latestLeadRef.current) {
+          sendCheckoutLead(
+            {
+              ...latestLeadRef.current,
+              stage: 'payment_initiated',
+              paymentMethod: 'koko',
+              orderRef: nextOrderRef || null,
+            },
+            { beacon: true }
+          );
+        }
         isRedirecting = true;
         toast.loading('Redirecting to Koko Buy Now Pay Later...');
         submitKokoCheckoutForm(kokoData.data.actionUrl, kokoData.data.fields);
@@ -414,6 +552,14 @@ export default function GuestCheckoutModal({
           checkoutFlow: checkoutSource || 'guest_buy_now',
           couponCode: data.data?.couponCode || localCoupon?.code || null,
         });
+        if (latestLeadRef.current) {
+          sendCheckoutLead({
+            ...latestLeadRef.current,
+            stage: 'order_placed',
+            paymentMethod: 'bank_transfer',
+            orderRef: ref,
+          });
+        }
         if (onOrderSuccess) onOrderSuccess(ref, form.name.trim());
         setStep('success');
         toast.success('Order placed! We will verify your bank transfer within 24 hours.');
@@ -720,7 +866,7 @@ export default function GuestCheckoutModal({
         }
       `}</style>
 
-      <div className="gcm-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="gcm-overlay" onClick={(e) => { if (e.target === e.currentTarget) handleCloseWithLeadFlush(); }}>
         <div className="gcm-dialog">
           {/* ── Header ─────────────────────────────────────────────────────── */}
           <div className="gcm-header">
@@ -740,7 +886,7 @@ export default function GuestCheckoutModal({
                 {step === 'success' && 'Your timepiece order is placed'}
               </p>
             </div>
-            <button className="gcm-close" onClick={onClose} aria-label="Close">×</button>
+            <button className="gcm-close" onClick={handleCloseWithLeadFlush} aria-label="Close">×</button>
           </div>
 
           {/* ── Stepper Progress Bar ── */}
@@ -1058,6 +1204,9 @@ export default function GuestCheckoutModal({
                     className="gcm-btn-primary"
                     style={{ flex: 1 }}
                     onClick={() => {
+                      if (latestLeadRef.current && hasCapturableLeadData(latestLeadRef.current.customer)) {
+                        sendCheckoutLead(latestLeadRef.current);
+                      }
                       if (validateForm()) setStep('summary');
                     }}
                   >

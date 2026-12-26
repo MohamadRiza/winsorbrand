@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useUser, useAuth, SignInButton } from '@clerk/nextjs';
@@ -22,6 +22,11 @@ import {
   normalizeCouponInput,
   validateCouponCodeRequest,
 } from '@/lib/couponClient';
+import {
+  createCheckoutLeadSessionId,
+  sendCheckoutLead,
+  CheckoutLeadPayload,
+} from '@/lib/checkoutLeadClient';
 
 // Helper to reliably extract the color variant image with fallback to main thumbnail
 const getItemImage = (item: CartItem): string => {
@@ -87,6 +92,8 @@ export default function CartPage() {
   const [bankReceiptUploading, setBankReceiptUploading] = useState(false);
   const [bankTransferConfirmed, setBankTransferConfirmed] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const cartLeadSessionIdRef = useRef<string>('');
+  const latestCartLeadRef = useRef<CheckoutLeadPayload | null>(null);
 
   // Open Gifting Modal
   const openGiftingModal = (key: string) => {
@@ -349,6 +356,56 @@ export default function CartPage() {
     item.product?.giftCategories && item.product.giftCategories.length > 0
   );
 
+  // ── Non-blocking Checkout Lead Capture for Signed-In Cart Checkout ──
+  latestCartLeadRef.current =
+    isSignedIn && selectedItemsList.length > 0
+      ? {
+          sessionId: cartLeadSessionIdRef.current,
+          source: 'cart_member',
+          stage: confirmStep === 'payment' ? 'payment' : 'review',
+          customer: {
+            name:
+              user?.fullName ||
+              [user?.firstName, user?.lastName].filter(Boolean).join(' ') ||
+              profile?.name ||
+              '',
+            email: user?.emailAddresses?.[0]?.emailAddress || profile?.email || '',
+            mobileCode: profile?.mobileCode || '',
+            mobile: profile?.mobile || '',
+            address: profile?.address || '',
+            city: profile?.city || '',
+            postalCode: profile?.postalCode || '',
+            country: profile?.country || '',
+          },
+          items: selectedItemsList.map(item => ({
+            productId: item.productId,
+            productTitle: item.product?.title || 'Timepiece',
+            productModelNo: item.product?.modelNo || '',
+            productThumbnail: getItemImage(item),
+            colorVariant: item.colorVariant || '',
+            quantity: item.quantity,
+            price: item.product?.price || 0,
+          })),
+          subtotal: selectedSubtotal,
+          couponCode: appliedCoupon?.code || null,
+          discountAmount: selectedDiscountAmount,
+          finalTotal: selectedFinalTotal,
+          paymentMethod: confirmStep === 'payment' ? paymentMethod : null,
+          orderRef: orderRef || null,
+          clerkId: user?.id || profile?.clerkId || null,
+        }
+      : null;
+
+  useEffect(() => {
+    if (!showConfirmModal || !isSignedIn || !cartLeadSessionIdRef.current) return;
+    const timer = setTimeout(() => {
+      if (latestCartLeadRef.current) {
+        sendCheckoutLead(latestCartLeadRef.current);
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [showConfirmModal, confirmStep, paymentMethod, appliedCoupon?.code, isSignedIn, profile?.mobile, profile?.address]);
+
   // ── Apply Coupon Code (Available for both Guests & Signed-In Customers) ─────
   const handleApplyCoupon = async () => {
     const code = normalizeCouponInput(couponInput.trim());
@@ -410,6 +467,7 @@ export default function CartPage() {
     }
 
     // Reset payment state and set initial step each time modal opens
+    cartLeadSessionIdRef.current = createCheckoutLeadSessionId('cm');
     setPaymentMethod('card');
     setBankReceipt(null);
     setBankReceiptName('');
@@ -515,7 +573,19 @@ export default function CartPage() {
           throw new Error('Unexpected payment gateway URL.');
         }
 
-        setOrderRef(checkoutData.data.orderRef || '');
+        const nextOrderRef = checkoutData.data.orderRef || '';
+        setOrderRef(nextOrderRef);
+        if (latestCartLeadRef.current) {
+          sendCheckoutLead(
+            {
+              ...latestCartLeadRef.current,
+              stage: 'payment_initiated',
+              paymentMethod: 'card',
+              orderRef: nextOrderRef || null,
+            },
+            { beacon: true }
+          );
+        }
         isRedirecting = true;
         toast.loading('Redirecting to Payments.lk secure checkout...');
         window.location.assign(checkoutUrl);
@@ -558,7 +628,19 @@ export default function CartPage() {
           throw new Error(kokoData.error || 'Failed to initiate Koko checkout.');
         }
 
-        setOrderRef(kokoData.data.orderRef || '');
+        const nextOrderRef = kokoData.data.orderRef || '';
+        setOrderRef(nextOrderRef);
+        if (latestCartLeadRef.current) {
+          sendCheckoutLead(
+            {
+              ...latestCartLeadRef.current,
+              stage: 'payment_initiated',
+              paymentMethod: 'koko',
+              orderRef: nextOrderRef || null,
+            },
+            { beacon: true }
+          );
+        }
         isRedirecting = true;
         toast.loading('Redirecting to Koko Buy Now Pay Later...');
         submitKokoCheckoutForm(kokoData.data.actionUrl, kokoData.data.fields);
@@ -639,6 +721,14 @@ export default function CartPage() {
           couponCode: appliedCoupon?.code || null,
         });
 
+        if (latestCartLeadRef.current) {
+          sendCheckoutLead({
+            ...latestCartLeadRef.current,
+            stage: 'order_placed',
+            paymentMethod: 'bank_transfer',
+            orderRef: ref,
+          });
+        }
         await clearCart();
         setAppliedCoupon(null);
         setCouponInput('');

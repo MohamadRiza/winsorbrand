@@ -34,6 +34,15 @@ const OrdersIcon: IconComponent = ({ active }) => (
   </svg>
 );
 
+const CheckoutLeadsIcon: IconComponent = ({ active }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={active ? '#8B6914' : '#8d6d1b'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+    <rect x="9" y="3" width="6" height="4" rx="1" />
+    <path d="M9 12h6" />
+    <path d="M9 16h4" />
+  </svg>
+);
+
 const CustomersIcon: IconComponent = ({ active }) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={active ? '#8B6914' : '#8d6d1b'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -158,6 +167,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: OrdersIcon,
     badge: 0
   },
+  {
+    label: 'Checkout Leads',
+    href: '/admin/checkout-leads',
+    icon: CheckoutLeadsIcon,
+    badge: 0
+  },
   { 
     label: 'Customers', 
     href: '/admin/customers', 
@@ -224,6 +239,7 @@ interface SidebarProps {
     lowStockItems?: number;
     jobApplications?: number;
     pendingApprovals?: number;
+    uncompletedLeads?: number;
   };
   isCollapsed?: boolean;
   setIsCollapsed?: (collapsed: boolean) => void;
@@ -290,6 +306,8 @@ export default function Sidebar({
       case 'Categories':
         return userPermissions.includes('categories_manage');
       case 'Orders':
+        return userPermissions.some(p => ['orders_read', 'orders_manage'].includes(p));
+      case 'Checkout Leads':
         return userPermissions.some(p => ['orders_read', 'orders_manage'].includes(p));
       case 'Customers':
         return userPermissions.includes('customers_read');
@@ -472,6 +490,7 @@ export default function Sidebar({
             const hasChildren = item.children?.length;
             const submenuOpen = openSubmenu === item.label;
             const badge = item.label === 'Orders' ? (stats.pendingOrders || 0) :
+              item.label === 'Checkout Leads' ? (stats.uncompletedLeads || 0) :
               item.label === 'Messages' ? (stats.newMessages || 0) :
               item.label === 'Careers' ? (stats.jobApplications || 0) :
               item.label === 'Inventory' ? (stats.lowStockItems || 0) :

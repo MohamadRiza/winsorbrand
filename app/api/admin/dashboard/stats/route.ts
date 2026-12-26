@@ -8,6 +8,7 @@ import Order from '@/lib/models/Order';
 import ContactMessage from '@/lib/models/ContactMessage';
 import Customer from '@/lib/models/Customer';
 import PendingApproval from '@/lib/models/PendingApproval';
+import CheckoutLead from '@/lib/models/CheckoutLead';
 import { verifyAccessToken } from '@/lib/jwt';
 import {
   PLACED_ORDER_DB_FILTER,
@@ -60,6 +61,7 @@ export async function GET(req: NextRequest) {
         newMessagesCount,
         hasLowStockOrOutOfStock,
         pendingApprovalsCount,
+        uncompletedLeadsCount,
       ] = await Promise.all([
         Product.countDocuments({
           isActive: true,
@@ -84,6 +86,7 @@ export async function GET(req: NextRequest) {
           },
         }),
         PendingApproval.countDocuments({ status: 'pending' }),
+        CheckoutLead.countDocuments({ isCompleted: false }),
       ]);
 
       return NextResponse.json({
@@ -95,6 +98,7 @@ export async function GET(req: NextRequest) {
             newMessages: newMessagesCount,
             lowStockItems: lowStockCount,
             pendingApprovals: pendingApprovalsCount,
+            uncompletedLeads: uncompletedLeadsCount,
             alertNotificationsEnabled: settings.alertNotificationsEnabled,
             hasLowStockOrOutOfStock: !!hasLowStockOrOutOfStock,
           },

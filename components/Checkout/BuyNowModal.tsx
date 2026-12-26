@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import toast from 'react-hot-toast';
 import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
@@ -13,6 +13,12 @@ import {
   normalizeCouponInput,
   validateCouponCodeRequest,
 } from '@/lib/couponClient';
+import {
+  createCheckoutLeadSessionId,
+  sendCheckoutLead,
+  CheckoutLeadPayload,
+  CheckoutLeadStageClient,
+} from '@/lib/checkoutLeadClient';
 
 export interface BuyNowItem {
   productId: string;
@@ -81,9 +87,12 @@ export default function BuyNowModal({
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [receiptSnapshot, setReceiptSnapshot] = useState<CompletedReceiptSnapshot | null>(null);
+  const leadSessionIdRef = useRef<string>('');
+  const latestLeadRef = useRef<CheckoutLeadPayload | null>(null);
 
   useEffect(() => {
     if (isOpen) {
+      leadSessionIdRef.current = createCheckoutLeadSessionId('bm');
       setStep('confirm'); setErrorMsg(''); setOrderRef('');
       setPayMethod('card'); setBankReceipt(null);
       setBankReceiptName(''); setBankTransferConfirmed(false);
@@ -97,6 +106,61 @@ export default function BuyNowModal({
     document.body.style.overflow = isOpen ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
   }, [isOpen]);
+
+  // ── Non-blocking Checkout Lead Capture for Signed-In Buy Now ──
+  const memberSubtotal = item ? item.price * item.quantity : 0;
+  const { discountAmount: memberDiscount, finalTotal: memberFinalTotal } = computeCouponTotals(
+    memberSubtotal,
+    appliedCoupon?.discountPercent
+  );
+  const memberStage: CheckoutLeadStageClient =
+    step === 'success' ? 'order_placed' : step === 'payment' ? 'payment' : 'review';
+
+  latestLeadRef.current = item
+    ? {
+        sessionId: leadSessionIdRef.current,
+        source: 'buy_now_member',
+        stage: memberStage,
+        customer: {
+          name: [userFirstName, userLastName].filter(Boolean).join(' ') || profile?.name || '',
+          email: userEmail || profile?.email || '',
+          mobileCode: profile?.mobileCode || '',
+          mobile: profile?.mobile || '',
+          address: profile?.address || '',
+          city: profile?.city || '',
+          postalCode: profile?.postalCode || '',
+          country: profile?.country || '',
+        },
+        items: [
+          {
+            productId: item.productId,
+            productTitle: item.productTitle,
+            productModelNo: item.productModelNo,
+            productThumbnail: item.productThumbnail,
+            colorVariant: item.colorVariant || '',
+            quantity: item.quantity,
+            price: item.price,
+          },
+        ],
+        subtotal: memberSubtotal,
+        couponCode: appliedCoupon?.code || null,
+        discountAmount: memberDiscount,
+        finalTotal: memberFinalTotal,
+        paymentMethod: step === 'payment' || step === 'success' ? payMethod : null,
+        orderRef: orderRef || null,
+        clerkId: clerkUserId || profile?.clerkId || null,
+      }
+    : null;
+
+  useEffect(() => {
+    if (!isOpen || !item || !leadSessionIdRef.current) return;
+    const timer = setTimeout(() => {
+      if (latestLeadRef.current) {
+        sendCheckoutLead(latestLeadRef.current);
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [isOpen, item?.productId, step, appliedCoupon?.code, payMethod, profile?.mobile, profile?.address]);
 
   if (!isOpen || !item) return null;
 
@@ -224,7 +288,19 @@ export default function BuyNowModal({
         if (!/^https:\/\/([a-z0-9-]+\.)?payments\.lk\//i.test(checkoutUrl)) {
           throw new Error('Unexpected payment gateway URL.');
         }
-        setOrderRef(checkoutData.data.orderRef || '');
+        const nextOrderRef = checkoutData.data.orderRef || '';
+        setOrderRef(nextOrderRef);
+        if (latestLeadRef.current) {
+          sendCheckoutLead(
+            {
+              ...latestLeadRef.current,
+              stage: 'payment_initiated',
+              paymentMethod: 'card',
+              orderRef: nextOrderRef || null,
+            },
+            { beacon: true }
+          );
+        }
         isRedirecting = true;
         toast.loading('Redirecting to Payments.lk secure checkout...');
         window.location.assign(checkoutUrl);
@@ -268,7 +344,19 @@ export default function BuyNowModal({
         if (!kokoRes.ok || !kokoData.success || !kokoData.data?.actionUrl || !kokoData.data?.fields) {
           throw new Error(kokoData.error || 'Failed to initiate Koko checkout.');
         }
-        setOrderRef(kokoData.data.orderRef || '');
+        const nextOrderRef = kokoData.data.orderRef || '';
+        setOrderRef(nextOrderRef);
+        if (latestLeadRef.current) {
+          sendCheckoutLead(
+            {
+              ...latestLeadRef.current,
+              stage: 'payment_initiated',
+              paymentMethod: 'koko',
+              orderRef: nextOrderRef || null,
+            },
+            { beacon: true }
+          );
+        }
         isRedirecting = true;
         toast.loading('Redirecting to Koko Buy Now Pay Later...');
         submitKokoCheckoutForm(kokoData.data.actionUrl, kokoData.data.fields);
@@ -353,6 +441,14 @@ export default function BuyNowModal({
           checkoutFlow: 'buy_now',
           couponCode: resolvedCouponCode || null,
         });
+        if (latestLeadRef.current) {
+          sendCheckoutLead({
+            ...latestLeadRef.current,
+            stage: 'order_placed',
+            paymentMethod: 'bank_transfer',
+            orderRef: ref,
+          });
+        }
         if (onOrderSuccess) onOrderSuccess(ref);
         setStep('success');
         toast.success('Order placed! We will verify your bank transfer within 24 hours.');
