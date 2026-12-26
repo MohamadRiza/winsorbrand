@@ -197,40 +197,56 @@ Return ONLY a JSON object in this format, with no markdown code blocks, backtick
 }
 Ensure latitude and longitude are returned as numbers.`;
 
-    let geminiRes;
-    try {
-      geminiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 350 },
-          }),
+    const mapsModels = ['gemini-2.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+    let responseText = '';
+    let lastErrStatus = 0;
+
+    for (const model of mapsModels) {
+      try {
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.1,
+                maxOutputTokens: 350,
+                responseMimeType: 'application/json',
+              },
+            }),
+          }
+        );
+
+        if (!geminiRes.ok) {
+          lastErrStatus = geminiRes.status;
+          const errJson = await geminiRes.json().catch(() => ({}));
+          console.warn(`Gemini Maps API error (${model}):`, errJson?.error?.message || geminiRes.status);
+          continue;
         }
-      );
-    } catch (fetchErr) {
-      console.error('Fetch to Gemini failed:', fetchErr);
+
+        const data = await geminiRes.json();
+        const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (candidate.trim()) {
+          responseText = candidate;
+          break;
+        }
+      } catch (fetchErr) {
+        console.warn(`Fetch to Gemini failed (${model}):`, fetchErr);
+      }
+    }
+
+    if (!responseText) {
       return NextResponse.json({
         success: true,
         data: getFallbackData(),
-        warning: 'AI connection failed. Extracted location details using URL metadata parser.'
+        warning: lastErrStatus
+          ? 'AI quota error. Extracted location details using URL metadata parser.'
+          : 'AI connection failed. Extracted location details using URL metadata parser.'
       });
     }
-
-    if (!geminiRes.ok) {
-      const errJson = await geminiRes.json().catch(() => ({}));
-      console.error('Gemini Maps API error:', errJson);
-      return NextResponse.json({
-        success: true,
-        data: getFallbackData(),
-        warning: 'AI quota error. Extracted location details using URL metadata parser.'
-      });
-    }
-
-    const data = await geminiRes.json();
-    let responseText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
     
     if (responseText.includes('```')) {
       responseText = responseText.replace(/```json/g, '').replace(/```/g, '').trim();

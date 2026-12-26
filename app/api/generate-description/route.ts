@@ -177,42 +177,44 @@ Strict Copywriting Guidelines:
 4. DO NOT invent or fabricate unsupported technical specifications (e.g., do not claim specific movement calibers, glass coatings, or water depth ratings unless confirmed in the details).
 5. Maintain an authentic, prestigious tone reminiscent of world-class watchmakers—persuasive, refined, and captivating.`;
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
 
     if (apiKey) {
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 7000); // 7s timeout
+      const descModels = ['gemini-2.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+      for (const model of descModels) {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 8000);
 
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`,
-          {
-            method: 'POST',
-            signal: controller.signal,
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.7, maxOutputTokens: 600 },
-            }),
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              signal: controller.signal,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { temperature: 0.7, maxOutputTokens: 600 },
+              }),
+            }
+          );
+
+          clearTimeout(timeout);
+
+          if (res.ok) {
+            const data = await res.json();
+            let description = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (description && description.trim()) {
+              description = description.replace(/^#+\s+.*$/gm, '').trim();
+              cache.set(cacheKey, { response: description, timestamp: Date.now() });
+              return NextResponse.json({ description, cached: false });
+            }
+          } else {
+            console.warn(`Gemini API (${model}) returned status:`, res.status);
           }
-        );
-
-        clearTimeout(timeout);
-
-        if (res.ok) {
-          const data = await res.json();
-          let description = data.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (description && description.trim()) {
-            // Strip any accidental markdown headers if model returned them
-            description = description.replace(/^#+\s+.*$/gm, '').trim();
-            cache.set(cacheKey, { response: description, timestamp: Date.now() });
-            return NextResponse.json({ description, cached: false });
-          }
-        } else {
-          console.warn('Gemini API returned status:', res.status);
+        } catch (err: any) {
+          console.warn(`Gemini (${model}) failed or timed out:`, err.message);
         }
-      } catch (err: any) {
-        console.warn('Gemini call failed or timed out. Using rich editorial template:', err.message);
       }
     }
 
