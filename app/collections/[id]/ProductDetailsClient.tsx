@@ -103,6 +103,79 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
   const [focusSlideIdx, setFocusSlideIdx] = useState<number>(1);
   const photoStripRef = useRef<HTMLDivElement>(null);
 
+  // Free Gift (Diary & Pen) Preview States — Desktop hover popover + Mobile/Click modal
+  const giftBannerRef = useRef<HTMLDivElement>(null);
+  const giftCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressGiftHoverRef = useRef(false);
+  const [giftHoverPos, setGiftHoverPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [showGiftModal, setShowGiftModal] = useState(false);
+
+  const clearGiftCloseTimer = () => {
+    if (giftCloseTimerRef.current) {
+      clearTimeout(giftCloseTimerRef.current);
+      giftCloseTimerRef.current = null;
+    }
+  };
+
+  const openGiftHoverPreview = () => {
+    if (typeof window === 'undefined') return;
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    if (suppressGiftHoverRef.current || showGiftModal) return;
+    clearGiftCloseTimer();
+
+    const el = giftBannerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const width = Math.min(460, window.innerWidth - 32);
+    const height = Math.round(width * (639 / 960));
+    const left = Math.min(Math.max(16, rect.left), window.innerWidth - width - 16);
+    const spaceAbove = rect.top - 84;
+    const top = spaceAbove >= height + 12
+      ? rect.top - height - 10
+      : Math.min(window.innerHeight - height - 16, rect.bottom + 10);
+
+    setGiftHoverPos({ top: Math.max(16, top), left, width });
+  };
+
+  const scheduleGiftHoverClose = () => {
+    clearGiftCloseTimer();
+    giftCloseTimerRef.current = setTimeout(() => {
+      setGiftHoverPos(null);
+      suppressGiftHoverRef.current = false;
+    }, 180);
+  };
+
+  const closeGiftHoverImmediately = (suppressUntilLeave = false) => {
+    clearGiftCloseTimer();
+    if (suppressUntilLeave) suppressGiftHoverRef.current = true;
+    setGiftHoverPos(null);
+  };
+
+  useEffect(() => {
+    if (!giftHoverPos && !showGiftModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeGiftHoverImmediately(false);
+        setShowGiftModal(false);
+      }
+    };
+    const handleScrollCloseHover = () => {
+      if (giftHoverPos) closeGiftHoverImmediately(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScrollCloseHover, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScrollCloseHover);
+    };
+  }, [giftHoverPos, showGiftModal]);
+
+  useEffect(() => {
+    return () => {
+      if (giftCloseTimerRef.current) clearTimeout(giftCloseTimerRef.current);
+    };
+  }, []);
+
   const scrollPhotos = (direction: 'left' | 'right') => {
     if (photoStripRef.current) {
       const scrollAmount = direction === 'left' ? -180 : 180;
@@ -747,6 +820,87 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
           color: rgba(20, 20, 20, 0.5);
           margin-top: 3px;
         }
+        .pdp-free-gift-banner {
+          display: flex;
+          align-items: center;
+          gap: 11px;
+          padding: 9px 12px;
+          margin-bottom: 12px;
+          background: linear-gradient(135deg, #FDFBF5 0%, #F7EFE0 100%);
+          border: 1px solid rgba(139, 105, 20, 0.3);
+          border-radius: 12px;
+          box-shadow: 0 4px 14px rgba(139, 105, 20, 0.07);
+          cursor: pointer;
+          transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .pdp-free-gift-banner:hover {
+          border-color: rgba(139, 105, 20, 0.62);
+          box-shadow: 0 6px 20px rgba(139, 105, 20, 0.14);
+        }
+        .pdp-free-gift-thumb {
+          width: 60px;
+          height: 40px;
+          border-radius: 7px;
+          overflow: hidden;
+          flex-shrink: 0;
+          border: 1px solid rgba(139, 105, 20, 0.42);
+          background: #12100e;
+          box-shadow: 0 3px 10px rgba(20, 16, 10, 0.16);
+          position: relative;
+        }
+        .pdp-free-gift-thumb img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+          transition: transform 0.25s ease;
+        }
+        .pdp-free-gift-banner:hover .pdp-free-gift-thumb img {
+          transform: scale(1.06);
+        }
+        .pdp-free-gift-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: #141414;
+          color: #F2D27C;
+          font-size: 9px;
+          font-weight: 700;
+          letter-spacing: 0.12em;
+          text-transform: uppercase;
+          flex-shrink: 0;
+        }
+        .pdp-free-gift-hint {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 10px;
+          font-weight: 600;
+          color: #8B6914;
+          background: rgba(255, 255, 255, 0.78);
+          border: 1px solid rgba(139, 105, 20, 0.24);
+          border-radius: 999px;
+          padding: 4px 8px;
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+        .pdp-gift-hint-mobile { display: none; }
+        .pdp-gift-hint-desktop { display: inline; }
+        @media (hover: none), (max-width: 768px) {
+          .pdp-gift-hint-mobile { display: inline; }
+          .pdp-gift-hint-desktop { display: none; }
+        }
+        @keyframes pdpGiftPopIn {
+          from { opacity: 0; transform: scale(0.96) translateY(6px); }
+          to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .pdp-gift-preview-close:hover {
+          background-color: #1c1914 !important;
+          border-color: #d4af37 !important;
+          transform: scale(1.07);
+        }
         .pdp-cta-grid {
           display: grid;
           grid-template-columns: 1fr 1fr;
@@ -754,23 +908,40 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
           margin-bottom: 12px;
         }
         .pdp-btn-cart {
-          height: 48px;
-          padding: 0 20px;
+          min-height: 54px;
+          padding: 7px 14px;
           background: linear-gradient(135deg, #9C7A3C 0%, #8B6914 100%);
           color: #FFFFFF;
           border: none;
           border-radius: 999px;
           font-size: 11.5px;
           font-weight: 600;
-          letter-spacing: 0.14em;
+          letter-spacing: 0.13em;
           text-transform: uppercase;
           display: inline-flex;
+          flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 8px;
+          gap: 2px;
           cursor: pointer;
           box-shadow: 0 8px 22px rgba(139, 105, 20, 0.24);
           transition: transform 0.22s ease, box-shadow 0.22s ease, background 0.22s ease;
+        }
+        .pdp-btn-cart-main {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 7px;
+          line-height: 1.1;
+        }
+        .pdp-btn-gift-sub {
+          font-size: 9.5px;
+          font-weight: 500;
+          letter-spacing: 0.03em;
+          text-transform: none;
+          line-height: 1.1;
+          opacity: 0.92;
+          white-space: nowrap;
         }
         .pdp-btn-cart:hover:not(:disabled) {
           background: linear-gradient(135deg, #7A5C10 0%, #684E0D 100%);
@@ -784,22 +955,27 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
           cursor: not-allowed;
         }
         .pdp-btn-buy {
-          height: 48px;
-          padding: 0 20px;
+          min-height: 54px;
+          padding: 7px 14px;
           background: #FFFFFF;
           color: #8B6914;
           border: 1.5px solid #8B6914;
           border-radius: 999px;
           font-size: 11.5px;
           font-weight: 600;
-          letter-spacing: 0.14em;
+          letter-spacing: 0.13em;
           text-transform: uppercase;
           display: inline-flex;
+          flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 8px;
+          gap: 2px;
           cursor: pointer;
           transition: transform 0.22s ease, background 0.22s ease, color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+        }
+        .pdp-btn-buy .pdp-btn-gift-sub {
+          color: #6B5218;
+          transition: color 0.22s ease;
         }
         .pdp-btn-buy:hover:not(:disabled) {
           background: #141414;
@@ -808,10 +984,27 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
           transform: translateY(-1.5px);
           box-shadow: 0 8px 22px rgba(20, 20, 20, 0.16);
         }
+        .pdp-btn-buy:hover:not(:disabled) .pdp-btn-gift-sub {
+          color: #F2D27C;
+        }
         .pdp-btn-buy:disabled {
           border-color: rgba(20, 20, 20, 0.15);
           color: rgba(20, 20, 20, 0.35);
           cursor: not-allowed;
+        }
+        @media (max-width: 480px) {
+          .pdp-cta-grid {
+            gap: 8px;
+          }
+          .pdp-btn-cart,
+          .pdp-btn-buy {
+            padding: 7px 10px;
+            font-size: 10.5px;
+            letter-spacing: 0.09em;
+          }
+          .pdp-btn-gift-sub {
+            font-size: 9px;
+          }
         }
         .pdp-btn-whatsapp {
           width: 100%;
@@ -1973,23 +2166,42 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
         }
         @media (max-width: 768px) {
           .pdp-page {
-            padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+            padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
           }
           .pdp-mobile-sticky-bar {
             display: flex;
-            align-items: center;
-            gap: 8px;
+            flex-direction: column;
+            gap: 0;
             position: fixed;
             left: 0;
             right: 0;
             bottom: 0;
             z-index: 9980;
-            padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
-            background: rgba(255, 253, 249, 0.94);
+            padding: 0;
+            background: rgba(255, 253, 249, 0.96);
             backdrop-filter: blur(18px);
             -webkit-backdrop-filter: blur(18px);
-            border-top: 1px solid rgba(139, 105, 20, 0.24);
+            border-top: 1px solid rgba(139, 105, 20, 0.26);
             box-shadow: 0 -10px 30px rgba(20, 20, 20, 0.12);
+          }
+          .pdp-sticky-gift-strip {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 4px 10px;
+            background: linear-gradient(90deg, #1A1610 0%, #2A2215 50%, #1A1610 100%);
+            color: #F3D98B;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            line-height: 1.2;
+          }
+          .pdp-sticky-actions-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 12px calc(10px + env(safe-area-inset-bottom, 0px));
           }
           .pdp-sticky-btn {
             height: 44px;
@@ -2274,26 +2486,95 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
                   </span>
                 </div>
 
+                {/* Complimentary Free Gift Callout (Mini promo image + Desktop hover preview + Mobile/Click popup) */}
+                <div
+                  ref={giftBannerRef}
+                  role="button"
+                  tabIndex={0}
+                  className="pdp-free-gift-banner"
+                  aria-label="Preview Free Gift — Winsor Luxury Diary and Pen"
+                  onMouseEnter={openGiftHoverPreview}
+                  onMouseLeave={() => {
+                    suppressGiftHoverRef.current = false;
+                    scheduleGiftHoverClose();
+                  }}
+                  onClick={() => {
+                    closeGiftHoverImmediately(false);
+                    setShowGiftModal(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      closeGiftHoverImmediately(false);
+                      setShowGiftModal(true);
+                    }
+                  }}
+                >
+                  <span className="pdp-free-gift-thumb">
+                    <img
+                      src="/promo-free-diary-pen.webp"
+                      alt="Free Winsor Luxury Diary and Pen"
+                      width={60}
+                      height={40}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span className="pdp-free-gift-pill">Free Gift</span>
+                      <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#141414', lineHeight: 1.25 }}>
+                        Winsor Luxury Diary &amp; Pen
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#5A4E3B', marginTop: 2, lineHeight: 1.3 }}>
+                      Complimentary with every online order — no extra cost.
+                    </div>
+                  </div>
+                  <span className="pdp-free-gift-hint" aria-hidden="true">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                      <line x1="11" y1="8" x2="11" y2="14" />
+                      <line x1="8" y1="11" x2="14" y2="11" />
+                    </svg>
+                    <span className="pdp-gift-hint-desktop">Preview</span>
+                    <span className="pdp-gift-hint-mobile">View</span>
+                  </span>
+                </div>
+
                 {/* Primary CTA Grid */}
                 <div className="pdp-cta-grid">
                   <button
                     type="button"
                     onClick={handleAddToCart}
                     disabled={isSoldOut}
+                    aria-label="Add to Cart with Free Diary and Pen"
                     className="pdp-btn-cart"
                   >
-                    <svg className="w-4 h-4 text-white shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-                    </svg>
-                    <span>ADD TO CART</span>
+                    <span className="pdp-btn-cart-main">
+                      <svg className="w-3.5 h-3.5 text-white shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                      </svg>
+                      <span>ADD TO CART</span>
+                    </span>
+                    {!isSoldOut && (
+                      <span className="pdp-btn-gift-sub">+ Free Diary &amp; Pen</span>
+                    )}
                   </button>
                   <button
                     type="button"
                     onClick={handleBuyNow}
                     disabled={isSoldOut}
+                    aria-label={isSoldOut ? 'Out of Stock' : 'Buy Now with Free Diary and Pen'}
                     className="pdp-btn-buy"
                   >
-                    {isSoldOut ? 'OUT OF STOCK' : 'BUY NOW'}
+                    <span className="pdp-btn-cart-main">
+                      {isSoldOut ? 'OUT OF STOCK' : 'BUY NOW'}
+                    </span>
+                    {!isSoldOut && (
+                      <span className="pdp-btn-gift-sub">+ Free Diary &amp; Pen</span>
+                    )}
                   </button>
                 </div>
 
@@ -3229,59 +3510,230 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
           </div>
         )}
 
+        {/* ── Desktop Hover Preview Popover for Free Diary & Pen ────────── */}
+        {giftHoverPos && !showGiftModal && (
+          <div
+            role="dialog"
+            aria-label="Winsor Free Diary and Pen preview"
+            data-testid="pdp-gift-hover-preview"
+            onMouseEnter={clearGiftCloseTimer}
+            onMouseLeave={scheduleGiftHoverClose}
+            style={{
+              position: 'fixed',
+              top: giftHoverPos.top,
+              left: giftHoverPos.left,
+              width: giftHoverPos.width,
+              zIndex: 9995,
+              borderRadius: '14px',
+              overflow: 'hidden',
+              backgroundColor: '#12100e',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(212, 175, 55, 0.45)',
+              animation: 'pdpGiftPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+            }}
+          >
+            <img
+              src="/promo-free-diary-pen.webp"
+              alt="Winsor — Free Diary & Pen with Every Purchase from Our Website"
+              width={960}
+              height={639}
+              style={{
+                display: 'block',
+                width: '100%',
+                height: 'auto',
+                aspectRatio: '960 / 639',
+                objectFit: 'cover',
+              }}
+            />
+            <button
+              type="button"
+              className="pdp-gift-preview-close"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeGiftHoverImmediately(true);
+              }}
+              aria-label="Close free gift preview"
+              title="Close"
+              style={{
+                position: 'absolute',
+                top: '2.9%',
+                right: '2.0%',
+                width: '32px',
+                height: '32px',
+                borderRadius: '9999px',
+                backgroundColor: '#0A0A0A',
+                color: '#FFFFFF',
+                border: '1.5px solid rgba(255, 255, 255, 0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                padding: 0,
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.45)',
+                transition: 'transform 150ms ease, background-color 150ms ease, border-color 150ms ease',
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+        )}
+
+        {/* ── Mobile / Click Modal Popup for Free Diary & Pen ───────────── */}
+        {showGiftModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Winsor Free Diary and Pen offer"
+            data-testid="pdp-gift-modal"
+            onClick={() => setShowGiftModal(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9996,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+              backgroundColor: 'rgba(10, 10, 10, 0.64)',
+              backdropFilter: 'blur(4px)',
+              WebkitBackdropFilter: 'blur(4px)',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: 'relative',
+                width: 'min(92vw, 620px)',
+                maxHeight: '90vh',
+                borderRadius: '14px',
+                overflow: 'hidden',
+                backgroundColor: '#12100e',
+                boxShadow: '0 24px 64px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(212, 175, 55, 0.38)',
+                animation: 'pdpGiftPopIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards',
+              }}
+            >
+              <img
+                src="/promo-free-diary-pen.webp"
+                alt="Winsor — Free Diary & Pen with Every Purchase from Our Website"
+                width={960}
+                height={639}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  height: 'auto',
+                  aspectRatio: '960 / 639',
+                  objectFit: 'cover',
+                }}
+              />
+              <button
+                type="button"
+                className="pdp-gift-preview-close"
+                onClick={() => setShowGiftModal(false)}
+                aria-label="Close free gift popup"
+                title="Close"
+                style={{
+                  position: 'absolute',
+                  top: '2.9%',
+                  right: '2.0%',
+                  width: 'clamp(30px, 5vw, 38px)',
+                  height: 'clamp(30px, 5vw, 38px)',
+                  borderRadius: '9999px',
+                  backgroundColor: '#0A0A0A',
+                  color: '#FFFFFF',
+                  border: '1.5px solid rgba(255, 255, 255, 0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  padding: 0,
+                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.45)',
+                  transition: 'transform 150ms ease, background-color 150ms ease, border-color 150ms ease',
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ── Mobile Sticky Purchase Action Bar (<= 768px) ───────────────── */}
-        {!lightboxImg && !showGuestModal && !showBuyNowModal && (
+        {!lightboxImg && !showGuestModal && !showBuyNowModal && !showGiftModal && (
           <div
             className="pdp-mobile-sticky-bar"
             data-testid="pdp-mobile-sticky-bar"
             role="region"
             aria-label="Quick purchase actions"
           >
-            <button
-              type="button"
-              onClick={handleAddToCart}
-              disabled={isSoldOut}
-              aria-label="Add to Cart"
-              className="pdp-sticky-btn pdp-sticky-cart"
-            >
-              <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" aria-hidden="true" style={{ flexShrink: 0 }}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-              </svg>
-              <span>Add to Cart</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleBuyNow}
-              disabled={isSoldOut}
-              aria-label={isSoldOut ? 'Out of Stock' : 'Buy Now'}
-              className="pdp-sticky-btn pdp-sticky-buy"
-            >
-              <span>{isSoldOut ? 'Sold Out' : 'Buy Now'}</span>
-            </button>
-
-            <a
-              href={whatsappContactUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() =>
-                trackContact({
-                  channel: 'whatsapp',
-                  contentName: product.title,
-                  productId: product._id,
-                  price: product.price,
-                })
-              }
-              aria-label="Inquire via WhatsApp (+94 77 071 6212)"
-              className="pdp-sticky-btn pdp-sticky-wa"
-            >
-              <span className="pdp-sticky-wa-dot" aria-hidden="true">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M17.472 14.382c-.301-.15-1.78-.877-2.056-.977-.276-.101-.477-.15-.678.15-.2.301-.778.977-.954 1.177-.176.2-.351.226-.652.075-.302-.15-1.272-.469-2.423-1.496-.897-.801-1.503-1.79-1.68-2.091-.176-.301-.019-.464.132-.614.136-.135.302-.351.452-.527.151-.176.201-.301.302-.502.1-.2.05-.376-.025-.526-.075-.15-.678-1.633-.929-2.235-.244-.587-.492-.507-.678-.517-.176-.01-.377-.01-.578-.01s-.527.075-.802.376c-.276.301-1.054 1.03-1.054 2.511s1.079 2.911 1.23 3.112c.151.201 2.124 3.243 5.145 4.547.719.311 1.281.497 1.719.636.722.23 1.378.197 1.898.12.579-.086 1.78-.727 2.031-1.43.251-.703.251-1.305.176-1.43-.076-.126-.276-.201-.577-.351zM12.04 21.75c-1.748 0-3.46-.46-4.96-1.33l-.356-.21-3.684.966.983-3.593-.23-.367A9.774 9.774 0 0 1 2.25 12.04C2.25 6.64 6.64 2.25 12.04 2.25c2.618 0 5.079 1.02 6.93 2.871a9.754 9.754 0 0 1 2.87 6.919c0 5.4-4.39 9.71-9.8 9.71zm0-17.75a7.95 7.95 0 0 0-7.95 7.95c0 1.54.44 3.03 1.28 4.32l.21.32-.57 2.08 2.13-.56.31.18c1.25.75 2.68 1.14 4.14 1.14 4.38 0 7.95-3.57 7.95-7.95 0-2.12-.83-4.12-2.33-5.62A7.904 7.904 0 0 0 12.04 4z" />
+            {!isSoldOut && (
+              <button
+                type="button"
+                className="pdp-sticky-gift-strip"
+                onClick={() => setShowGiftModal(true)}
+                aria-label="View Free Luxury Diary and Pen offer"
+                style={{ border: 'none', width: '100%', cursor: 'pointer' }}
+              >
+                <img
+                  src="/promo-free-diary-pen.webp"
+                  alt=""
+                  width={22}
+                  height={15}
+                  style={{ width: 22, height: 15, objectFit: 'cover', borderRadius: 3, border: '1px solid rgba(243,217,139,0.45)', flexShrink: 0 }}
+                />
+                <span>Free Luxury Diary &amp; Pen included · Tap to view</span>
+              </button>
+            )}
+            <div className="pdp-sticky-actions-row">
+              <button
+                type="button"
+                onClick={handleAddToCart}
+                disabled={isSoldOut}
+                aria-label="Add to Cart with Free Diary and Pen"
+                className="pdp-sticky-btn pdp-sticky-cart"
+              >
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2" aria-hidden="true" style={{ flexShrink: 0 }}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
                 </svg>
-              </span>
-              <span className="pdp-sticky-wa-label">WhatsApp</span>
-            </a>
+                <span>Add to Cart</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleBuyNow}
+                disabled={isSoldOut}
+                aria-label={isSoldOut ? 'Out of Stock' : 'Buy Now with Free Diary and Pen'}
+                className="pdp-sticky-btn pdp-sticky-buy"
+              >
+                <span>{isSoldOut ? 'Sold Out' : 'Buy Now'}</span>
+              </button>
+
+              <a
+                href={whatsappContactUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  trackContact({
+                    channel: 'whatsapp',
+                    contentName: product.title,
+                    productId: product._id,
+                    price: product.price,
+                  })
+                }
+                aria-label="Inquire via WhatsApp (+94 77 071 6212)"
+                className="pdp-sticky-btn pdp-sticky-wa"
+              >
+                <span className="pdp-sticky-wa-dot" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M17.472 14.382c-.301-.15-1.78-.877-2.056-.977-.276-.101-.477-.15-.678.15-.2.301-.778.977-.954 1.177-.176.2-.351.226-.652.075-.302-.15-1.272-.469-2.423-1.496-.897-.801-1.503-1.79-1.68-2.091-.176-.301-.019-.464.132-.614.136-.135.302-.351.452-.527.151-.176.201-.301.302-.502.1-.2.05-.376-.025-.526-.075-.15-.678-1.633-.929-2.235-.244-.587-.492-.507-.678-.517-.176-.01-.377-.01-.578-.01s-.527.075-.802.376c-.276.301-1.054 1.03-1.054 2.511s1.079 2.911 1.23 3.112c.151.201 2.124 3.243 5.145 4.547.719.311 1.281.497 1.719.636.722.23 1.378.197 1.898.12.579-.086 1.78-.727 2.031-1.43.251-.703.251-1.305.176-1.43-.076-.126-.276-.201-.577-.351zM12.04 21.75c-1.748 0-3.46-.46-4.96-1.33l-.356-.21-3.684.966.983-3.593-.23-.367A9.774 9.774 0 0 1 2.25 12.04C2.25 6.64 6.64 2.25 12.04 2.25c2.618 0 5.079 1.02 6.93 2.871a9.754 9.754 0 0 1 2.87 6.919c0 5.4-4.39 9.71-9.8 9.71zm0-17.75a7.95 7.95 0 0 0-7.95 7.95c0 1.54.44 3.03 1.28 4.32l.21.32-.57 2.08 2.13-.56.31.18c1.25.75 2.68 1.14 4.14 1.14 4.38 0 7.95-3.57 7.95-7.95 0-2.12-.83-4.12-2.33-5.62A7.904 7.904 0 0 0 12.04 4z" />
+                  </svg>
+                </span>
+                <span className="pdp-sticky-wa-label">WhatsApp</span>
+              </a>
+            </div>
           </div>
         )}
       </div>

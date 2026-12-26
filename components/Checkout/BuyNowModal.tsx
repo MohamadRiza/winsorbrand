@@ -7,6 +7,12 @@ import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
 import { submitKokoCheckoutForm } from '@/lib/kokoClient';
 import { trackAddPaymentInfo, trackPurchase } from '@/lib/metaPixel';
+import {
+  ClientCouponResult,
+  computeCouponTotals,
+  normalizeCouponInput,
+  validateCouponCodeRequest,
+} from '@/lib/couponClient';
 
 export interface BuyNowItem {
   productId: string;
@@ -16,6 +22,14 @@ export interface BuyNowItem {
   colorVariant?: string;
   quantity: number;
   price: number;
+}
+
+interface CompletedReceiptSnapshot {
+  subtotal: number;
+  couponCode?: string;
+  discountPercent?: number;
+  discountAmount?: number;
+  finalTotal: number;
 }
 
 interface BuyNowModalProps {
@@ -61,11 +75,21 @@ export default function BuyNowModal({
   const [bankTransferConfirmed, setBankTransferConfirmed] = useState(false);
   const [bankReceiptUploading, setBankReceiptUploading] = useState(false);
 
+  // Coupon state
+  const [appliedCoupon, setAppliedCoupon] = useState<ClientCouponResult | null>(null);
+  const [couponInput, setCouponInput] = useState('');
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [receiptSnapshot, setReceiptSnapshot] = useState<CompletedReceiptSnapshot | null>(null);
+
   useEffect(() => {
     if (isOpen) {
       setStep('confirm'); setErrorMsg(''); setOrderRef('');
       setPayMethod('card'); setBankReceipt(null);
       setBankReceiptName(''); setBankTransferConfirmed(false);
+      setAppliedCoupon(null); setCouponInput('');
+      setCouponLoading(false); setCouponError(null);
+      setReceiptSnapshot(null);
     }
   }, [isOpen]);
 
@@ -81,6 +105,40 @@ export default function BuyNowModal({
     profile?.country && profile?.mobile && profile?.mobileCode
   );
   const subtotal = item.price * item.quantity;
+  const { discountAmount, finalTotal } = computeCouponTotals(subtotal, appliedCoupon?.discountPercent);
+
+  const handleApplyCoupon = async () => {
+    const code = normalizeCouponInput(couponInput.trim());
+    if (!code) {
+      setCouponError('Please enter a coupon code');
+      return;
+    }
+
+    setCouponLoading(true);
+    setCouponError(null);
+    const result = await validateCouponCodeRequest(code, clerkUserId || profile?.clerkId || null);
+    setCouponLoading(false);
+
+    if (result.ok) {
+      setAppliedCoupon(result.data);
+      setCouponInput(result.data.code);
+      setCouponError(null);
+      setBankTransferConfirmed(false);
+      toast.success(`Coupon "${result.data.code}" applied — ${result.data.discountPercent}% off!`);
+    } else {
+      setAppliedCoupon(null);
+      setCouponError(result.error);
+      toast.error(result.error);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError(null);
+    setBankTransferConfirmed(false);
+    toast.success('Coupon removed');
+  };
 
   const handleReceiptSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -114,9 +172,10 @@ export default function BuyNowModal({
     }];
     trackAddPaymentInfo({
       items: pixelItems,
-      value: subtotal,
+      value: finalTotal,
       paymentMethod: payMethod === 'card' ? 'payments_lk' : payMethod,
       checkoutFlow: 'buy_now',
+      couponCode: appliedCoupon?.code || null,
     });
     setSubmitting(true);
     let isRedirecting = false;
@@ -150,8 +209,8 @@ export default function BuyNowModal({
               mobileCode: profile!.mobileCode,
             },
             isGift: false,
-            couponCode: null,
-            validationToken: null,
+            couponCode: appliedCoupon?.code || null,
+            validationToken: appliedCoupon?.validationToken || null,
             customerName: [userFirstName, userLastName].filter(Boolean).join(' ') || profile?.name || 'Valued Client',
             customerEmail: userEmail || profile?.email || '',
             customerMobile: `${profile?.mobileCode || ''} ${profile?.mobile || ''}`.trim(),
@@ -198,8 +257,8 @@ export default function BuyNowModal({
               mobileCode: profile!.mobileCode,
             },
             isGift: false,
-            couponCode: null,
-            validationToken: null,
+            couponCode: appliedCoupon?.code || null,
+            validationToken: appliedCoupon?.validationToken || null,
             customerName: [userFirstName, userLastName].filter(Boolean).join(' ') || profile?.name || 'Valued Client',
             customerEmail: userEmail || profile?.email || '',
             customerMobile: `${profile?.mobileCode || ''} ${profile?.mobile || ''}`.trim(),
@@ -234,7 +293,10 @@ export default function BuyNowModal({
               address: profile!.address, city: profile!.city, postalCode: profile!.postalCode,
               country: profile!.country, mobile: profile!.mobile, mobileCode: profile!.mobileCode,
             },
-            subtotal, isGift: false, couponCode: null, validationToken: null,
+            subtotal,
+            isGift: false,
+            couponCode: appliedCoupon?.code || null,
+            validationToken: appliedCoupon?.validationToken || null,
             customerName: [userFirstName, userLastName].filter(Boolean).join(' ') || profile?.name || 'Valued Client',
             customerEmail: userEmail || profile?.email || '',
             customerMobile: `${profile?.mobileCode || ''} ${profile?.mobile || ''}`.trim(),
@@ -244,6 +306,30 @@ export default function BuyNowModal({
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || 'Failed to place order.');
+
+        const createdOrder = data.data;
+        const resolvedSubtotal = typeof createdOrder?.subtotal === 'number' ? createdOrder.subtotal : subtotal;
+        const resolvedCouponCode = createdOrder?.couponCode || appliedCoupon?.code || undefined;
+        const resolvedDiscountPercent =
+          typeof createdOrder?.couponDiscountPercent === 'number' && createdOrder.couponDiscountPercent > 0
+            ? createdOrder.couponDiscountPercent
+            : appliedCoupon?.discountPercent;
+        const resolvedDiscountAmount =
+          typeof createdOrder?.couponDiscountAmount === 'number' && createdOrder.couponDiscountAmount > 0
+            ? createdOrder.couponDiscountAmount
+            : discountAmount > 0
+            ? discountAmount
+            : undefined;
+        const resolvedFinalTotal =
+          typeof createdOrder?.finalTotal === 'number' ? createdOrder.finalTotal : finalTotal;
+
+        setReceiptSnapshot({
+          subtotal: resolvedSubtotal,
+          couponCode: resolvedCouponCode,
+          discountPercent: resolvedDiscountPercent,
+          discountAmount: resolvedDiscountAmount,
+          finalTotal: resolvedFinalTotal,
+        });
 
         setBankReceiptUploading(true);
         const fileBase64 = await new Promise<string>((resolve, reject) => {
@@ -262,9 +348,10 @@ export default function BuyNowModal({
         trackPurchase({
           orderRef: ref,
           items: pixelItems,
-          value: subtotal,
+          value: resolvedFinalTotal,
           paymentMethod: 'bank_transfer',
           checkoutFlow: 'buy_now',
+          couponCode: resolvedCouponCode || null,
         });
         if (onOrderSuccess) onOrderSuccess(ref);
         setStep('success');
@@ -290,6 +377,12 @@ export default function BuyNowModal({
   const handleDownloadReceipt = () => {
     if (!orderRef || !item) return;
     const resolvedMobile = `${profile?.mobileCode || ''} ${profile?.mobile || ''}`.trim() || 'N/A';
+    const snapSubtotal = receiptSnapshot?.subtotal ?? subtotal;
+    const snapFinalTotal = receiptSnapshot?.finalTotal ?? finalTotal;
+    const snapCouponCode = receiptSnapshot?.couponCode || appliedCoupon?.code || undefined;
+    const snapDiscountPercent = receiptSnapshot?.discountPercent ?? appliedCoupon?.discountPercent ?? undefined;
+    const snapDiscountAmount = receiptSnapshot?.discountAmount ?? (appliedCoupon ? discountAmount : undefined);
+
     generateReceiptPdf({
       orderRef,
       customer: {
@@ -303,8 +396,11 @@ export default function BuyNowModal({
       },
       customerMobile: resolvedMobile,
       items: [{ productTitle: item.productTitle, productModelNo: item.productModelNo, colorVariant: item.colorVariant, quantity: item.quantity, price: item.price }],
-      subtotal,
-      finalTotal: subtotal,
+      subtotal: snapSubtotal,
+      couponCode: snapCouponCode,
+      discountPercent: snapDiscountPercent,
+      discountAmount: snapDiscountAmount,
+      finalTotal: snapFinalTotal,
       paymentMethod:
         payMethod === 'card'
           ? 'Payments.lk Card Payment'
@@ -824,19 +920,142 @@ export default function BuyNowModal({
                   </div>
                 )}
 
+                {/* PRIVILEGE / COUPON CODE BOX */}
+                <div className="bnm-section-label">Privilege / Coupon Code</div>
+                <div className="bnm-card" style={{ padding: '14px 16px' }}>
+                  {!appliedCoupon ? (
+                    <>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          type="text"
+                          placeholder="Enter coupon code..."
+                          aria-label="Coupon code"
+                          value={couponInput}
+                          maxLength={24}
+                          onChange={(e) => {
+                            setCouponInput(normalizeCouponInput(e.target.value));
+                            if (couponError) setCouponError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyCoupon();
+                            }
+                          }}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            padding: '9px 12px',
+                            border: couponError ? '1px solid #dc2626' : '1px solid rgba(20,20,20,0.14)',
+                            borderRadius: 8,
+                            fontFamily: "'Jost', sans-serif",
+                            fontSize: '12.5px',
+                            fontWeight: 600,
+                            letterSpacing: '0.08em',
+                            color: '#141414',
+                            background: '#ffffff',
+                            outline: 'none',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyCoupon}
+                          disabled={couponLoading || !couponInput.trim()}
+                          style={{
+                            padding: '9px 16px',
+                            background: (couponLoading || !couponInput.trim())
+                              ? 'rgba(139,105,20,0.16)'
+                              : 'linear-gradient(135deg, #9C7A3C 0%, #8B6914 100%)',
+                            color: (couponLoading || !couponInput.trim()) ? 'rgba(20,20,20,0.4)' : '#ffffff',
+                            border: 'none',
+                            borderRadius: 8,
+                            fontFamily: "'Jost', sans-serif",
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: (couponLoading || !couponInput.trim()) ? 'not-allowed' : 'pointer',
+                            letterSpacing: '0.08em',
+                            textTransform: 'uppercase',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {couponLoading ? '...' : 'Apply'}
+                        </button>
+                      </div>
+                      {couponError && (
+                        <div style={{ fontSize: '11.5px', color: '#b91c1c', marginTop: 6, fontWeight: 500 }}>
+                          {couponError}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, background: 'rgba(21,128,61,0.06)', border: '1px solid rgba(21,128,61,0.22)', borderRadius: 8, padding: '9px 12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#15803d" strokeWidth="2.5" style={{ flexShrink: 0 }}><polyline points="20 6 9 17 4 12" /></svg>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#15803d', letterSpacing: '0.06em' }}>
+                            {appliedCoupon.code} ({appliedCoupon.discountPercent}% OFF)
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#166534' }}>
+                            You save LKR {discountAmount.toLocaleString()}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCoupon}
+                        style={{
+                          background: 'transparent',
+                          border: '1px solid rgba(220,38,38,0.28)',
+                          color: '#b91c1c',
+                          borderRadius: 6,
+                          padding: '4px 10px',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* ORDER TOTAL CARD */}
-                <div className="bnm-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <div style={{ width: 40, height: 40, borderRadius: 10, background: 'rgba(139,105,20,0.09)', border: '1px solid rgba(139,105,20,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8B6914' }}>
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2" /><line x1="8" y1="6" x2="16" y2="6" /><line x1="8" y1="10" x2="16" y2="10" /><line x1="8" y1="14" x2="12" y2="14" /></svg>
+                <div className="bnm-card" style={{ display: 'flex', flexDirection: 'column', gap: appliedCoupon ? 8 : 0 }}>
+                  {appliedCoupon && (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', color: '#666666' }}>
+                        <span>Subtotal</span>
+                        <span>LKR {subtotal.toLocaleString()}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', color: '#15803d', fontWeight: 600 }}>
+                        <span>Coupon ({appliedCoupon.code} · {appliedCoupon.discountPercent}%)</span>
+                        <span>−LKR {discountAmount.toLocaleString()}</span>
+                      </div>
+                      <div style={{ borderTop: '1px dashed rgba(20,20,20,0.1)', margin: '2px 0' }} />
+                    </>
+                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <div style={{ width: 40, height: 40, borderRadius: 10, background: 'rgba(139,105,20,0.09)', border: '1px solid rgba(139,105,20,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8B6914' }}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2" /><line x1="8" y1="6" x2="16" y2="6" /><line x1="8" y1="10" x2="16" y2="10" /><line x1="8" y1="14" x2="12" y2="14" /></svg>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#141414', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Order Total</div>
+                        <div style={{ fontSize: '11px', color: '#666666' }}>Inclusive of all taxes</div>
+                      </div>
                     </div>
-                    <div>
-                      <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#141414', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Order Total</div>
-                      <div style={{ fontSize: '11px', color: '#666666' }}>Inclusive of all taxes</div>
+                    <div style={{ textAlign: 'right' }}>
+                      {appliedCoupon && (
+                        <div style={{ fontSize: '12px', color: '#888888', textDecoration: 'line-through' }}>
+                          LKR {subtotal.toLocaleString()}
+                        </div>
+                      )}
+                      <div style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>
+                        LKR {finalTotal.toLocaleString()}
+                      </div>
                     </div>
-                  </div>
-                  <div style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>
-                    LKR {subtotal.toLocaleString()}
                   </div>
                 </div>
 
@@ -878,8 +1097,22 @@ export default function BuyNowModal({
               <>
                 {/* ORDER TOTAL BAR */}
                 <div className="bnm-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px' }}>
-                  <span style={{ fontSize: '11.5px', color: '#666666', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Order Total</span>
-                  <span style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>LKR {subtotal.toLocaleString()}</span>
+                  <div>
+                    <span style={{ fontSize: '11.5px', color: '#666666', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>Order Total</span>
+                    {appliedCoupon && (
+                      <div style={{ fontSize: '11px', color: '#15803d', fontWeight: 600, marginTop: 2 }}>
+                        {appliedCoupon.code} applied (−LKR {discountAmount.toLocaleString()})
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    {appliedCoupon && (
+                      <div style={{ fontSize: '11.5px', color: '#888888', textDecoration: 'line-through' }}>
+                        LKR {subtotal.toLocaleString()}
+                      </div>
+                    )}
+                    <span style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>LKR {finalTotal.toLocaleString()}</span>
+                  </div>
                 </div>
 
                 <div className="bnm-section-label">Payment Method</div>
@@ -937,7 +1170,7 @@ export default function BuyNowModal({
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 7 }}>
                       <span style={{ fontSize: '10px', fontWeight: 700, color: '#4C1D95', background: '#F5F3FF', border: '1px solid rgba(109,40,217,0.2)', borderRadius: 4, padding: '2px 7px' }}>
-                        3 × LKR {(subtotal / 3).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        3 × LKR {(finalTotal / 3).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                       <span style={{ fontSize: '9px', fontWeight: 600, color: '#6B5B3E', background: '#FAF8F4', border: '1px solid rgba(139,105,20,0.18)', borderRadius: 4, padding: '2px 6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                         0% Interest
@@ -977,7 +1210,7 @@ export default function BuyNowModal({
                       <div className="bnm-bank-row"><span style={{ color: '#666666', fontSize: '12px' }}>Bank</span><span style={{ fontWeight: 600 }}>NATIONS TRUST BANK</span></div>
                       <div className="bnm-bank-row"><span style={{ color: '#666666', fontSize: '12px' }}>Account No.</span><span style={{ fontWeight: 600, fontFamily: 'monospace' }}>100460045365</span></div>
                       <div className="bnm-bank-row"><span style={{ color: '#666666', fontSize: '12px' }}>Branch</span><span style={{ fontWeight: 600 }}>Bankshall Street (PETTAH)</span></div>
-                      <div className="bnm-bank-row"><span style={{ color: '#666666', fontSize: '12px' }}>Amount</span><span style={{ fontWeight: 700, color: '#141414' }}>LKR {subtotal.toLocaleString()}</span></div>
+                      <div className="bnm-bank-row"><span style={{ color: '#666666', fontSize: '12px' }}>Amount</span><span style={{ fontWeight: 700, color: '#141414' }}>LKR {finalTotal.toLocaleString()}</span></div>
                     </div>
 
                     {/* Alert info box */}
@@ -1011,7 +1244,7 @@ export default function BuyNowModal({
                         {bankTransferConfirmed && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>}
                       </div>
                       <span style={{ fontSize: '12.5px', color: '#141414', lineHeight: 1.5 }}>
-                        I confirm I have transferred <strong>LKR {subtotal.toLocaleString()}</strong> to the account above.
+                        I confirm I have transferred <strong>LKR {finalTotal.toLocaleString()}</strong> to the account above.
                       </span>
                     </div>
                   </>
