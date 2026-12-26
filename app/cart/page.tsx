@@ -176,6 +176,7 @@ export default function CartPage() {
 
         const xhr = new XMLHttpRequest();
         xhr.open('POST', '/api/upload', true);
+        xhr.withCredentials = true;
         xhr.setRequestHeader('Content-Type', 'application/json');
 
         // Track upload progress

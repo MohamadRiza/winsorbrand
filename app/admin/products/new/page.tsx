@@ -160,6 +160,7 @@ export default function AddProductPage() {
       const res = await fetch('/api/generate-description', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           title: formData.title,
           modelNo: formData.modelNo,

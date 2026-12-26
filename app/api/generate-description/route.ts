@@ -1,5 +1,6 @@
 // app/api/generate-description/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyPermissions } from '@/lib/authHelper';
 
 // Simple in-memory cache
 const cache = new Map<string, { response: string; timestamp: number }>();
@@ -103,6 +104,11 @@ const generateFallback = ({
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await verifyPermissions(req, ['products_create', 'products_update'], 'any');
+    if (!auth.authorized) {
+      return NextResponse.json({ error: auth.error || 'Unauthorized' }, { status: auth.status || 401 });
+    }
+
     const {
       title,
       modelNo,

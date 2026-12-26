@@ -14,6 +14,7 @@ export const uploadSingleFileWithXHR = (
       const base64 = reader.result as string;
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/upload');
+      xhr.withCredentials = true;
       xhr.setRequestHeader('Content-Type', 'application/json');
 
       xhr.upload.onprogress = (e) => {

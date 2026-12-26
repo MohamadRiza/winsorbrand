@@ -3,9 +3,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/lib/models/Product';
 import Admin from '@/lib/models/Admin';
+import { verifyPermissions } from '@/lib/authHelper';
 
 export async function GET(req: NextRequest) {
   try {
+    const auth = await verifyPermissions(req);
+    if (!auth.authorized) {
+      return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
+
     await connectDB();
 
     const [totalProducts, totalCustomers, totalOrders] = await Promise.all([

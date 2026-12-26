@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useUser, SignInButton, useClerk } from '@clerk/nextjs';
+import { useUser, useAuth, SignInButton, useClerk } from '@clerk/nextjs';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { showWishlistToast } from '@/components/WinsorToaster';
 import WinsorLoader from '@/components/WinsorLoader';
+import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
 
 const COUNTRIES = [
   { code: 'LK', name: 'Sri Lanka' },
@@ -78,6 +79,7 @@ const getWatchImageUrl = (p: any): string => {
 
 export default function ProfilePage() {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { getToken } = useAuth();
   const { openUserProfile, signOut } = useClerk();
 
   // Tab State
@@ -187,9 +189,11 @@ export default function ProfilePage() {
           reader.onloadend = async () => {
             try {
               const base64 = reader.result as string;
+              const authHeaders = await buildClerkAuthHeaders(getToken);
               const res = await fetch('/api/upload', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders,
+                credentials: 'include',
                 body: JSON.stringify({
                   file: base64,
                   type: 'gallery',

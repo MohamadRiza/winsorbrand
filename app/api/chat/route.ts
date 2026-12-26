@@ -1,15 +1,40 @@
 import { NextResponse } from 'next/server';
+import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { connectDB } from '@/lib/db';
 import Retailer from '@/lib/models/Retailer';
 import Product from '@/lib/models/Product';
+import { getClientIp } from '@/lib/clientIp';
+
+const chatLimiter = new RateLimiterMemory({
+  points: 25,     // 25 messages
+  duration: 600,  // per 10 minutes per IP
+});
 
 export async function POST(req: Request) {
   try {
-    const { messages } = await req.json();
+    const ip = getClientIp(req);
+    try {
+      await chatLimiter.consume(ip);
+    } catch (rlErr: any) {
+      const retrySecs = Math.max(1, Math.round((rlErr?.msBeforeNext || 60000) / 1000));
+      return NextResponse.json(
+        { success: false, error: 'Too many messages. Please wait a moment before asking again.' },
+        { status: 429, headers: { 'Retry-After': String(retrySecs) } }
+      );
+    }
 
-    if (!messages || !Array.isArray(messages)) {
+    const body = await req.json().catch(() => null);
+    const rawMessages = body?.messages;
+
+    if (!rawMessages || !Array.isArray(rawMessages) || rawMessages.length === 0) {
       return NextResponse.json({ success: false, error: 'Messages array is required' }, { status: 400 });
     }
+
+    // Cap conversation length and message size to protect Gemini quota
+    const messages = rawMessages.slice(-20).map((m: any) => ({
+      role: m?.role === 'assistant' || m?.role === 'model' ? 'assistant' : 'user',
+      content: typeof m?.content === 'string' ? m.content.slice(0, 2000) : '',
+    }));
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {

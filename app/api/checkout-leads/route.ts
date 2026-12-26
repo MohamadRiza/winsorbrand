@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { connectDB } from '@/lib/db';
 import CheckoutLead, {
   CheckoutLeadSource,
   CheckoutLeadStage,
 } from '@/lib/models/CheckoutLead';
+import { getClientIp } from '@/lib/clientIp';
+
+const leadLimiter = new RateLimiterMemory({
+  points: 50,     // 50 debounced upserts
+  duration: 600,  // per 10 minutes per IP
+});
 
 const VALID_SOURCES: CheckoutLeadSource[] = [
   'buy_now_guest',
@@ -31,6 +38,16 @@ function cleanStr(val: unknown, maxLen = 200): string {
 // POST /api/checkout-leads — Upsert live checkout details (abandoned or completed)
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    try {
+      await leadLimiter.consume(ip);
+    } catch {
+      return NextResponse.json(
+        { success: false, error: 'Too many requests' },
+        { status: 429 }
+      );
+    }
+
     let body: any = null;
     try {
       const rawText = await req.text();

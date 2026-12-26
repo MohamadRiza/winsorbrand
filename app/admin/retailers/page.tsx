@@ -250,6 +250,7 @@ export default function AdminRetailersPage() {
             const res = await fetch('/api/upload', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
               body: JSON.stringify({
                 file: base64,
                 type: 'thumbnail',
