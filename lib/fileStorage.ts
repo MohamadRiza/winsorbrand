@@ -81,9 +81,13 @@ export async function saveToLocalStorage(
   if (!ext) throw new Error(`Unsupported file type: ${mime}`);
 
   if (kind === 'image' && mime !== 'image/gif') {
-    const sharp = (await import('sharp')).default;
-    buf = await sharp(buf).rotate().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer();
-    ext = '.webp';
+    try {
+      const sharp = (await import('sharp')).default;
+      buf = await sharp(buf).rotate().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer();
+      ext = '.webp';
+    } catch (sharpErr) {
+      console.warn('[fileStorage] sharp optimization unavailable, saving original image buffer:', sharpErr);
+    }
   }
 
   const folder = sanitizeFolder(opts.folder);

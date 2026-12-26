@@ -9,17 +9,26 @@ export async function GET(req: NextRequest) {
   try {
     await connectDB();
     const home = req.nextUrl.searchParams.get('home');
+    const includeInactiveParam = req.nextUrl.searchParams.get('includeInactive') === 'true';
+
+    const isAdminCookie = Boolean(req.cookies.get('admin_access_token')?.value);
+    let allowInactive = false;
+    if (includeInactiveParam && isAdminCookie) {
+      const auth = await verifyPermissions(req);
+      allowInactive = auth.authorized;
+    }
 
     const filter = home === 'true'
       ? { isActive: true, showOnHome: true }
-      : { isActive: true };
+      : allowInactive
+        ? {}
+        : { isActive: true };
 
-    const isAdmin = Boolean(req.cookies.get('admin_access_token')?.value);
     const products = await Product.find(filter).sort({ createdAt: -1 }).lean();
     return NextResponse.json(
       { success: true, data: products },
       {
-        headers: isAdmin
+        headers: isAdminCookie
           ? { 'Cache-Control': 'no-store' }
           : { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120' },
       }

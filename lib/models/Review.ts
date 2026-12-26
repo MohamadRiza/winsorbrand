@@ -71,6 +71,5 @@ const ReviewSchema = new Schema<IReviewDocument>(
 
 ReviewSchema.index({ productId: 1, status: 1 });
 
-delete (mongoose.models as any).Review;
-
-export default mongoose.model<IReviewDocument>('Review', ReviewSchema);
+export default mongoose.models.Review ||
+  mongoose.model<IReviewDocument>('Review', ReviewSchema);

@@ -5,11 +5,13 @@ import toast from 'react-hot-toast';
 import Image from 'next/image';
 import PermissionGate from '@/components/Admin/PermissionGate';
 import WinsorLoader from '@/components/WinsorLoader';
+import { fetchAdminMeCached, getCachedAdminMeSync } from '@/lib/adminSessionClient';
 
 interface ProductInfo {
   _id: string;
   title: string;
   modelNo: string;
+  isActive?: boolean;
   thumbnail?: {
     url: string;
   };
@@ -32,7 +34,10 @@ interface Review {
 }
 
 export default function AdminReviewsPage() {
-  const [currentUser, setCurrentUser] = useState<{ role?: string; permissions?: string[] } | null>(null);
+  const cachedProfile = getCachedAdminMeSync();
+  const [currentUser, setCurrentUser] = useState<{ role?: string; permissions?: string[] } | null>(
+    cachedProfile?.status === 200 && cachedProfile.data?.success ? cachedProfile.data : null
+  );
   const [reviews, setReviews] = useState<Review[]>([]);
   const [products, setProducts] = useState<ProductInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,10 +58,17 @@ export default function AdminReviewsPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    fetch('/api/admin/me', { credentials: 'include' })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => { if (data) setCurrentUser(data); })
+    let cancelled = false;
+    fetchAdminMeCached()
+      .then(result => {
+        if (!cancelled && result.status === 200 && result.data?.success) {
+          setCurrentUser(result.data);
+        }
+      })
       .catch(err => console.error('Failed to load user permissions:', err));
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const canManageFake = currentUser?.role === 'admin' || (currentUser?.permissions || []).includes('reviews_fake_manage');
@@ -66,15 +78,17 @@ export default function AdminReviewsPage() {
   useEffect(() => {
     fetchReviews();
     fetchProducts();
-  }, [filterType]);
+  }, []);
 
   const fetchReviews = async () => {
     setLoading(true);
     try {
-      const typeParam = filterType === 'pending' ? 'all' : filterType;
-      const res = await fetch(`/api/admin/reviews?type=${typeParam}`, { credentials: 'include' });
-      const data = await res.json();
-      if (data.success) {
+      const res = await fetch('/api/admin/reviews?type=all', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         setReviews(data.data || []);
       } else {
         toast.error(data.error || 'Failed to fetch reviews');
@@ -88,9 +102,12 @@ export default function AdminReviewsPage() {
 
   const fetchProducts = async () => {
     try {
-      const res = await fetch('/api/products');
-      const data = await res.json();
-      if (data.success) {
+      const res = await fetch('/api/products?includeInactive=true', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         setProducts(data.data || []);
       }
     } catch (err) {
@@ -100,11 +117,13 @@ export default function AdminReviewsPage() {
 
   // Upload review image helper
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+    const inputEl = e.target;
+    const files = inputEl.files;
     if (!files || files.length === 0) return;
 
     if (attachedImages.length + files.length > 2) {
       toast.error('You can upload a maximum of 2 images.');
+      inputEl.value = '';
       return;
     }
 
@@ -112,6 +131,9 @@ export default function AdminReviewsPage() {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (file.size > 15 * 1024 * 1024) {
+          throw new Error(`"${file.name}" is larger than 15 MB. Please select a smaller photo.`);
+        }
         const reader = new FileReader();
         
         const url = await new Promise<string>((resolve, reject) => {
@@ -122,17 +144,18 @@ export default function AdminReviewsPage() {
               const res = await fetch('/api/upload', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
                 body: JSON.stringify({
                   file: base64,
                   type: 'gallery',
                   name: file.name,
                 }),
               });
-              const uploadRes = await res.json();
-              if (uploadRes.success && uploadRes.data?.url) {
+              const uploadRes = await res.json().catch(() => ({}));
+              if (res.ok && uploadRes.success && uploadRes.data?.url) {
                 resolve(uploadRes.data.url);
               } else {
-                reject(new Error(uploadRes.error || 'Upload failed'));
+                reject(new Error(uploadRes.error || `Upload failed (HTTP ${res.status})`));
               }
             } catch (err) {
               reject(err);
@@ -148,12 +171,16 @@ export default function AdminReviewsPage() {
       toast.error(err?.message || 'Failed to upload images');
     } finally {
       setUploading(false);
+      inputEl.value = '';
     }
   };
 
   const handleCreateMockReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProductId || !username || !comment) {
+    const resolvedUsername = username.trim() || (isAnonymous ? 'Anonymous Patron' : '');
+    const trimmedComment = comment.trim();
+
+    if (!selectedProductId || !resolvedUsername || !trimmedComment) {
       toast.error('Please fill in all required mock review fields.');
       return;
     }
@@ -163,11 +190,12 @@ export default function AdminReviewsPage() {
       const res = await fetch('/api/admin/reviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           productId: selectedProductId,
           rating,
-          comment,
-          username,
+          comment: trimmedComment,
+          username: resolvedUsername,
           userAvatar: userAvatar || null,
           images: attachedImages,
           isAnonymous,
@@ -175,12 +203,15 @@ export default function AdminReviewsPage() {
         }),
       });
 
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         if (data.pending) {
           toast.success('Mock review submitted for admin approval! Will go live once approved.', { duration: 5000 });
         } else {
           toast.success('Mock review added successfully');
+          if (filterType === 'real' || filterType === 'pending') {
+            setFilterType('all');
+          }
         }
         setIsModalOpen(false);
         // Reset states
@@ -194,7 +225,7 @@ export default function AdminReviewsPage() {
         setAttachedImages([]);
         fetchReviews();
       } else {
-        toast.error(data.error || 'Failed to inject mock review');
+        toast.error(data.error || `Failed to inject mock review (HTTP ${res.status})`);
       }
     } catch (err) {
       toast.error('Network error creating mock review');
@@ -211,10 +242,11 @@ export default function AdminReviewsPage() {
       const res = await fetch('/api/admin/reviews', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ reviewId, status }),
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         toast.success(`Review ${status} successfully`);
       } else {
         toast.error(data.error || 'Failed to update review status');
@@ -235,9 +267,10 @@ export default function AdminReviewsPage() {
     try {
       const res = await fetch(`/api/admin/reviews?reviewId=${reviewId}`, {
         method: 'DELETE',
+        credentials: 'include',
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         toast.success('Review deleted successfully');
       } else {
         toast.error(data.error || 'Failed to delete review');
@@ -410,6 +443,8 @@ export default function AdminReviewsPage() {
                       src={review.productId.thumbnail.url} 
                       alt={review.productId.title} 
                       fill 
+                      sizes="80px"
+                      unoptimized={review.productId.thumbnail.url.startsWith('/media/')}
                       className="object-cover group-hover:scale-110 transition-transform duration-300" 
                     />
                   ) : (
@@ -496,7 +531,14 @@ export default function AdminReviewsPage() {
                           key={idx} 
                           className="relative w-16 h-16 rounded-xl overflow-hidden border border-[#8B6914]/30 hover:border-[#8B6914] transition-all shadow-sm group"
                         >
-                          <Image src={imgUrl} alt="Review attachment" fill className="object-cover group-hover:scale-110 transition-transform" />
+                          <Image
+                            src={imgUrl}
+                            alt="Review attachment"
+                            fill
+                            sizes="64px"
+                            unoptimized={imgUrl.startsWith('/media/')}
+                            className="object-cover group-hover:scale-110 transition-transform"
+                          />
                         </a>
                       ))}
                     </div>
@@ -553,10 +595,10 @@ export default function AdminReviewsPage() {
             />
             
             {/* Modal Panel */}
-            <div className="bg-[#faf7f0] rounded-2xl shadow-2xl border border-[#1a1209]/10 max-w-lg w-full relative z-10 flex flex-col max-h-[90vh] overflow-hidden">
+            <div className="bg-[#faf7f0] rounded-2xl shadow-2xl border border-[#1a1209]/10 max-w-lg w-full relative z-10 flex flex-col max-h-[90vh] overflow-hidden select-text">
               
               {/* Header */}
-              <div className="px-6 py-5 bg-[#1a1209] text-[#f3e3b8] border-b border-[#8B6914]/30 flex justify-between items-center">
+              <div className="px-6 py-4 bg-[#1a1209] text-[#f3e3b8] border-b border-[#8B6914]/30 flex justify-between items-center shrink-0">
                 <div>
                   <h2 className="font-['Cormorant_Garamond'] text-xl font-bold tracking-wider uppercase">
                     INJECT ADMIN MOCK REVIEW
@@ -564,6 +606,7 @@ export default function AdminReviewsPage() {
                   <p className="text-xs text-[#8B6914] font-semibold mt-0.5">Post verified customer review for timepiece showcase</p>
                 </div>
                 <button 
+                  type="button"
                   onClick={() => setIsModalOpen(false)} 
                   className="text-[#f3e3b8]/60 hover:text-[#f3e3b8] transition-colors cursor-pointer p-1"
                   aria-label="Close"
@@ -575,7 +618,7 @@ export default function AdminReviewsPage() {
               </div>
 
               {/* Modal Body Form */}
-              <form onSubmit={handleCreateMockReview} className="flex-1 overflow-y-auto p-6 space-y-4">
+              <form id="mock-review-form" onSubmit={handleCreateMockReview} className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
                 
                 {/* Product Select */}
                 <div>
@@ -590,7 +633,9 @@ export default function AdminReviewsPage() {
                   >
                     <option value="">-- Choose Target Timepiece --</option>
                     {products.map(p => (
-                      <option key={p._id} value={p._id}>{p.title} ({p.modelNo})</option>
+                      <option key={p._id} value={p._id}>
+                        {p.title} ({p.modelNo}){p.isActive === false ? ' [Inactive]' : ''}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -598,12 +643,12 @@ export default function AdminReviewsPage() {
                 {/* Reviewer Username */}
                 <div>
                   <label className="block text-[10px] font-bold tracking-wider text-[#8B6914] uppercase mb-1.5">
-                    REVIEWER NAME <span className="text-red-500">*</span>
+                    REVIEWER NAME {!isAnonymous && <span className="text-red-500">*</span>}
                   </label>
                   <input
                     type="text"
-                    required
-                    placeholder="e.g. Sir Arthur P."
+                    required={!isAnonymous}
+                    placeholder={isAnonymous ? 'Optional (defaults to Anonymous Patron)' : 'e.g. Sir Arthur P.'}
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     className="w-full px-4 py-2.5 bg-white border border-[#1a1209]/15 rounded-xl text-xs font-semibold text-[#1a1209] focus:outline-none focus:border-[#8B6914]"
@@ -685,7 +730,14 @@ export default function AdminReviewsPage() {
                     <div className="flex gap-3 mt-2">
                       {attachedImages.map((url, i) => (
                         <div key={i} className="relative w-14 h-14 rounded-xl overflow-hidden border border-[#8B6914]/30 shadow-sm">
-                          <Image src={url} alt="Attached review item" fill className="object-cover" />
+                          <Image
+                            src={url}
+                            alt="Attached review item"
+                            fill
+                            sizes="56px"
+                            unoptimized={url.startsWith('/media/')}
+                            className="object-cover"
+                          />
                           <button
                             type="button"
                             onClick={() => setAttachedImages(prev => prev.filter((_, idx) => idx !== i))}
@@ -715,25 +767,26 @@ export default function AdminReviewsPage() {
                     Post as Anonymous Patron
                   </label>
                 </div>
-
-                {/* Submit / Cancel Footer */}
-                <div className="pt-4 border-t border-[#1a1209]/10 flex justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-5 py-2.5 border border-[#1a1209]/20 text-[#1a1209] text-xs font-semibold rounded-xl hover:bg-[#1a1209]/5 transition-all cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting || uploading}
-                    className="px-6 py-2.5 bg-[#1a1209] hover:bg-[#8B6914] text-[#faf7f0] text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50"
-                  >
-                    {submitting ? 'Injecting…' : 'Inject Mock Review'}
-                  </button>
-                </div>
               </form>
+
+              {/* Sticky Submit / Cancel Footer — always visible on laptop & mobile */}
+              <div className="px-6 py-4 bg-[#faf7f0] border-t border-[#1a1209]/10 flex justify-end gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-5 py-2.5 border border-[#1a1209]/20 text-[#1a1209] text-xs font-semibold rounded-xl hover:bg-[#1a1209]/5 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="mock-review-form"
+                  disabled={submitting || uploading}
+                  className="px-6 py-2.5 bg-[#1a1209] hover:bg-[#8B6914] text-[#faf7f0] text-xs font-bold rounded-xl transition-all shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {submitting ? 'Injecting…' : 'Inject Mock Review'}
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Review from '@/lib/models/Review';
 import Product from '@/lib/models/Product';
@@ -54,16 +55,56 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { productId, rating, comment, username, userAvatar, images, isAnonymous, createdAt } = body;
 
-    // ── Approval Gate ─────────────────────────────────────────────────────────
-    const gate = await checkApprovalGate(auth, 'fake_review_create', body);
-    if (gate.intercepted) return gate.response!;
-    // ─────────────────────────────────────────────────────────────────────────
+    const trimmedComment = typeof comment === 'string' ? comment.trim() : '';
+    const trimmedUsername =
+      typeof username === 'string' && username.trim()
+        ? username.trim()
+        : isAnonymous
+          ? 'Anonymous Patron'
+          : '';
+    const numericRating = Number(rating);
 
-    if (!productId || rating === undefined || !comment || !username) {
+    if (!productId || !trimmedComment || !trimmedUsername || !Number.isFinite(numericRating)) {
       return NextResponse.json(
         { success: false, error: 'Missing required mock review fields' },
         { status: 400 }
       );
+    }
+
+    if (numericRating < 1 || numericRating > 5) {
+      return NextResponse.json(
+        { success: false, error: 'Rating must be between 1 and 5 stars' },
+        { status: 400 }
+      );
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(String(productId))) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid product ID' },
+        { status: 400 }
+      );
+    }
+
+    const safeImages = Array.isArray(images)
+      ? images.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+      : [];
+    if (safeImages.length > 2) {
+      return NextResponse.json(
+        { success: false, error: 'A review can have at most 2 images' },
+        { status: 400 }
+      );
+    }
+
+    let parsedDate: Date | null = null;
+    if (createdAt) {
+      const candidate = new Date(createdAt);
+      if (Number.isNaN(candidate.getTime())) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid review date provided' },
+          { status: 400 }
+        );
+      }
+      parsedDate = candidate;
     }
 
     // Verify product exists
@@ -72,21 +113,37 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Product not found' }, { status: 400 });
     }
 
-    const reviewObj: any = {
-      productId,
-      userId: 'admin_mock_user',
-      username,
+    const normalizedPayload = {
+      productId: String(productId),
+      rating: Math.round(numericRating),
+      comment: trimmedComment,
+      username: trimmedUsername,
       userAvatar: userAvatar || null,
-      rating,
-      comment,
-      images: images || [],
+      images: safeImages,
       isAnonymous: !!isAnonymous,
+      createdAt: parsedDate ? parsedDate.toISOString() : null,
+    };
+
+    // ── Approval Gate ─────────────────────────────────────────────────────────
+    const gate = await checkApprovalGate(auth, 'fake_review_create', normalizedPayload);
+    if (gate.intercepted) return gate.response!;
+    // ─────────────────────────────────────────────────────────────────────────
+
+    const reviewObj: any = {
+      productId: normalizedPayload.productId,
+      userId: 'admin_mock_user',
+      username: normalizedPayload.username,
+      userAvatar: normalizedPayload.userAvatar,
+      rating: normalizedPayload.rating,
+      comment: normalizedPayload.comment,
+      images: normalizedPayload.images,
+      isAnonymous: normalizedPayload.isAnonymous,
       isFake: true,
       status: 'approved', // Fake reviews are automatically approved
     };
 
-    if (createdAt) {
-      reviewObj.createdAt = new Date(createdAt);
+    if (parsedDate) {
+      reviewObj.createdAt = parsedDate;
     }
 
     const newReview = await Review.create(reviewObj);

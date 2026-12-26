@@ -76,19 +76,29 @@ export async function POST(
 
     } else if (pending.actionType === 'fake_review_create') {
       const { productId, rating, comment, username: reviewUsername, userAvatar, images, isAnonymous, createdAt } = pending.payload;
+      const numericRating = Number(rating);
+      const safeRating = Number.isFinite(numericRating) ? Math.min(5, Math.max(1, Math.round(numericRating))) : 5;
+      const resolvedUsername = (typeof reviewUsername === 'string' && reviewUsername.trim())
+        ? reviewUsername.trim()
+        : (isAnonymous ? 'Anonymous Patron' : 'Verified Customer');
       const reviewObj: any = {
         productId,
         userId: 'admin_mock_user',
-        username: reviewUsername,
+        username: resolvedUsername,
         userAvatar: userAvatar || null,
-        rating,
-        comment,
-        images: images || [],
+        rating: safeRating,
+        comment: typeof comment === 'string' ? comment.trim() : '',
+        images: Array.isArray(images) ? images.slice(0, 2) : [],
         isAnonymous: !!isAnonymous,
         isFake: true,
         status: 'approved',
       };
-      if (createdAt) reviewObj.createdAt = new Date(createdAt);
+      if (createdAt) {
+        const parsedDate = new Date(createdAt);
+        if (!Number.isNaN(parsedDate.getTime())) {
+          reviewObj.createdAt = parsedDate;
+        }
+      }
       result = await Review.create(reviewObj);
 
     } else {
