@@ -210,7 +210,7 @@ export default function ProductsPage() {
     return product.colorVariants.reduce((sum, variant) => sum + variant.qty, 0);
   };
 
-  const collectionSections: CollectionSection[] = ['sports', 'new', 'luxury', 'limited', 'bestsellers'];
+  const collectionSections: CollectionSection[] = ['sports', 'new', 'luxury', 'limited', 'bestsellers', 'accessories'];
 
   if (loading) {
     return (
@@ -244,29 +244,54 @@ export default function ProductsPage() {
           </p>
         </div>
         
-        <Link
-          href="/admin/products/new"
-          style={{
-            background: '#1a1209',
-            color: '#faf7f0',
-            border: '1px solid #8B6914',
-            padding: '10px 20px',
-            borderRadius: '8px',
-            fontFamily: "'Jost', sans-serif",
-            fontSize: '13px',
-            fontWeight: 500,
-            textDecoration: 'none',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            boxShadow: '0 4px 15px rgba(26,18,9,0.15)',
-            transition: 'background 0.2s',
-          }}
-          onMouseEnter={(e) => e.currentTarget.style.background = '#2c1d0e'}
-          onMouseLeave={(e) => e.currentTarget.style.background = '#1a1209'}
-        >
-          <span style={{ color: '#c9a14a', fontWeight: 'bold', fontSize: '15px' }}>+</span> Add Product
-        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <Link
+            href="/admin/products/new"
+            style={{
+              background: '#1a1209',
+              color: '#faf7f0',
+              border: '1px solid #8B6914',
+              padding: '10px 18px',
+              borderRadius: '8px',
+              fontFamily: "'Jost', sans-serif",
+              fontSize: '13px',
+              fontWeight: 500,
+              textDecoration: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              boxShadow: '0 4px 15px rgba(26,18,9,0.15)',
+              transition: 'background 0.2s',
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.background = '#2c1d0e'}
+            onMouseLeave={(e) => e.currentTarget.style.background = '#1a1209'}
+          >
+            <span style={{ color: '#c9a14a', fontWeight: 'bold', fontSize: '15px' }}>+</span> Add Watch
+          </Link>
+          <Link
+            href="/admin/products/new-accessory"
+            style={{
+              background: 'linear-gradient(135deg, #A6843E 0%, #8B6914 100%)',
+              color: '#ffffff',
+              border: '1px solid #8B6914',
+              padding: '10px 18px',
+              borderRadius: '8px',
+              fontFamily: "'Jost', sans-serif",
+              fontSize: '13px',
+              fontWeight: 500,
+              textDecoration: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              boxShadow: '0 4px 15px rgba(139,105,20,0.2)',
+              transition: 'opacity 0.2s',
+            }}
+            onMouseEnter={(e) => e.currentTarget.style.opacity = '0.92'}
+            onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
+          >
+            <span style={{ fontWeight: 'bold', fontSize: '15px' }}>+</span> Add Accessory
+          </Link>
+        </div>
       </div>
 
       {/* Filters Container */}
@@ -573,9 +598,26 @@ export default function ProductsPage() {
                           />
                         </div>
                         <div style={{ minWidth: 0 }}>
-                          <p style={{ margin: 0, fontWeight: 600, color: '#1a1209', fontSize: '13.5px' }}>
-                            {product.title}
-                          </p>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <p style={{ margin: 0, fontWeight: 600, color: '#1a1209', fontSize: '13.5px' }}>
+                              {product.title}
+                            </p>
+                            {(product.productType === 'accessory' || product.collectionSections?.includes('accessories')) && (
+                              <span style={{
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                backgroundColor: 'rgba(139,105,20,0.12)',
+                                border: '1px solid rgba(139,105,20,0.28)',
+                                color: '#8B6914',
+                                fontSize: '9.5px',
+                                fontWeight: 700,
+                                letterSpacing: '0.08em',
+                                textTransform: 'uppercase',
+                              }}>
+                                Accessory
+                              </span>
+                            )}
+                          </div>
                           <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'rgba(26,18,9,0.45)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                             {product.brand}
                           </p>

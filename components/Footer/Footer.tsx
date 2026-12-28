@@ -58,6 +58,7 @@ const FOOTER_LINKS = {
     { label: 'Sport Collection', href: '/sports' },
     { label: 'Classic Luxury', href: '/collections?section=luxury' },
     { label: 'Limited Editions', href: '/limited-edition' },
+    { label: 'Accessories', href: '/accessories' },
   ],
   company: [
     { label: 'Our Story', href: '/our-story' },

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'react-hot-toast';
 import { CollectionSection, WarrantyOption, CloudinaryAsset, ColorVariant } from '@/types';
@@ -566,6 +567,7 @@ export default function AddProductPage() {
       const hasStock = finalVariants.some(v => Number(v.qty) >= 2 || Number(v.qty) > 0);
       const payload = {
         ...formData,
+        productType: 'watch' as const,
         isSoldOut: hasStock ? formData.isSoldOut : true,
         specifications: {
           ...formData.specifications,
@@ -629,14 +631,22 @@ export default function AddProductPage() {
       <UploadProgressModal info={uploadProgress} />
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-['Cormorant_Garamond'] text-3xl font-semibold text-[#1a1209]">Add New Product</h1>
+          <h1 className="font-['Cormorant_Garamond'] text-3xl font-semibold text-[#1a1209]">Add New Watch</h1>
           <p className="font-['Jost'] text-[#1a1209]/60 mt-1">Create a new luxury timepiece listing</p>
         </div>
-        <button type="button" onClick={() => router.back()} className="px-4 py-2 text-[#1a1209] hover:bg-[#1a1209]/5 rounded-lg font-['Jost'] transition-colors">
-          ← Back to Products
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/products/new-accessory"
+            className="px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#8B6914] bg-[#8B6914]/10 border border-[#8B6914]/30 hover:bg-[#8B6914]/15 rounded-lg font-['Jost'] transition-colors"
+          >
+            + Add Accessory Instead
+          </Link>
+          <button type="button" onClick={() => router.back()} className="px-4 py-2 text-[#1a1209] hover:bg-[#1a1209]/5 rounded-lg font-['Jost'] transition-colors">
+            ← Back to Products
+          </button>
+        </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
@@ -1213,7 +1223,7 @@ export default function AddProductPage() {
             {loading ? (
               <><svg className="animate-spin h-5 w-5" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>Processing...</>
             ) : (
-              <><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>Create Product</>
+              <><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>Create Watch</>
             )}
           </button>
         </div>

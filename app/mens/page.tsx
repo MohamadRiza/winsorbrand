@@ -151,9 +151,11 @@ function MensCollectionContent() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo (strictly defaults to Gents)
+  // Filtered Products Memo (strictly defaults to Gents watches, excludes accessories)
   const filteredProducts = useMemo(() => {
-    let result = [...products];
+    let result = products.filter(
+      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
+    );
 
     // 1. Text Search Filter
     if (searchQuery.trim()) {

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { toast } from 'react-hot-toast';
-import { CollectionSection, WarrantyOption, CloudinaryAsset, ColorVariant } from '@/types';
+import { CollectionSection, WarrantyOption, CloudinaryAsset, ColorVariant, ProductType, AccessoryCategory, ACCESSORY_CATEGORY_LABELS } from '@/types';
 import UploadProgressModal, { UploadProgressInfo } from '@/components/Admin/UploadProgressModal';
 import { uploadSingleFileWithXHR } from '@/lib/uploadHelper';
 import WinsorLoader from '@/components/WinsorLoader';
@@ -64,6 +64,8 @@ export default function EditProductPage() {
 
   const [targetGender, setTargetGender] = useState<'Gents' | 'Ladies' | 'Unisex'>('Gents');
   const [formData, setFormData] = useState({
+    productType: 'watch' as ProductType,
+    accessoryCategory: 'belts' as AccessoryCategory,
     title: '',
     brand: 'Winsor' as const,
     modelNo: '',
@@ -160,11 +162,19 @@ export default function EditProductPage() {
       }
       setTargetGender(initialGender);
 
+      const detectedAccessory = product.productType === 'accessory' || (Array.isArray(product.collectionSections) && product.collectionSections.includes('accessories'));
+      const validCategories: AccessoryCategory[] = ['belts', 'wallets', 'cardholders', 'straps', 'essentials'];
+      const detectedCategory: AccessoryCategory = validCategories.includes(product.accessoryCategory)
+        ? product.accessoryCategory
+        : 'belts';
+
       setFormData({
+        productType: detectedAccessory ? 'accessory' : 'watch',
+        accessoryCategory: detectedCategory,
         title: product.title || '',
         brand: product.brand || 'Winsor',
         modelNo: product.modelNo || '',
-        watchShape: product.watchShape || 'Round',
+        watchShape: product.watchShape || (detectedAccessory ? '' : 'Round'),
         price: product.price || 0,
         description: product.description || '',
         warranty: product.warranty || '1_year',
@@ -248,6 +258,8 @@ export default function EditProductPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          productType: (formData.productType === 'accessory' || formData.collectionSections.includes('accessories')) ? 'accessory' : 'watch',
+          accessoryCategory: ACCESSORY_CATEGORY_LABELS[formData.accessoryCategory] || formData.accessoryCategory,
           title: formData.title,
           modelNo: formData.modelNo,
           watchShape: formData.watchShape,
@@ -635,13 +647,24 @@ export default function EditProductPage() {
 
       // 3. Submit updated payload to API
       const hasStock = finalVariants.some(v => Number(v.qty) >= 2 || Number(v.qty) > 0);
+      const editingAccessory = formData.productType === 'accessory' || formData.collectionSections.includes('accessories');
+      const finalSpecs: Record<string, string> = {
+        ...formData.specifications,
+        Gender: targetGender,
+      };
+      if (editingAccessory) {
+        finalSpecs['Accessory Type'] = ACCESSORY_CATEGORY_LABELS[formData.accessoryCategory] || formData.accessoryCategory;
+      }
       const payload = {
         ...formData,
+        productType: editingAccessory ? 'accessory' : 'watch',
+        accessoryCategory: editingAccessory ? formData.accessoryCategory : '',
+        watchShape: editingAccessory ? '' : (formData.watchShape || 'Round'),
+        collectionSections: editingAccessory
+          ? Array.from(new Set<CollectionSection>(['accessories', ...formData.collectionSections]))
+          : formData.collectionSections.filter(s => s !== 'accessories'),
         isSoldOut: hasStock ? formData.isSoldOut : true,
-        specifications: {
-          ...formData.specifications,
-          Gender: targetGender,
-        },
+        specifications: finalSpecs,
         thumbnail: finalThumbnail,
         images: finalGallery.filter(img => img && img.url),
         video: (finalVideo && finalVideo.url) ? finalVideo : undefined,
@@ -700,6 +723,8 @@ export default function EditProductPage() {
     );
   }
 
+  const isAccessory = formData.productType === 'accessory' || formData.collectionSections.includes('accessories');
+
   return (
     <div className="space-y-6">
       {/* Upload Progress Modal Popup */}
@@ -709,10 +734,10 @@ export default function EditProductPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-['Cormorant_Garamond'] text-3xl font-semibold text-[#1a1209]">
-            Edit Product
+            {isAccessory ? 'Edit Accessory' : 'Edit Watch'}
           </h1>
           <p className="font-['Jost'] text-[#1a1209]/60 mt-1">
-            Update product information
+            {isAccessory ? 'Update accessory details, category & inventory' : 'Update luxury timepiece information'}
           </p>
         </div>
         <button
@@ -777,22 +802,42 @@ export default function EditProductPage() {
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#1a1209]/70 mb-2">
-                Watch Shape *
-              </label>
-              <select
-                value={formData.watchShape}
-                onChange={(e) => setFormData(prev => ({ ...prev, watchShape: e.target.value }))}
-                required
-                className="w-full px-4 py-2.5 bg-[#fbf9f4] border border-[#1a1209]/15 rounded-lg text-[#1a1209] focus:outline-none focus:border-[#8B6914] focus:ring-2 focus:ring-[#8B6914]/20 transition font-['Jost'] text-sm"
-              >
-                <option value="Round">Round</option>
-                <option value="Square">Square</option>
-                <option value="Oval">Oval</option>
-                <option value="Rectangular">Rectangular</option>
-              </select>
-            </div>
+            {isAccessory ? (
+              <div>
+                <label className="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#1a1209]/70 mb-2">
+                  Accessory Category *
+                </label>
+                <select
+                  value={formData.accessoryCategory}
+                  onChange={(e) => setFormData(prev => ({ ...prev, accessoryCategory: e.target.value as AccessoryCategory }))}
+                  required
+                  className="w-full px-4 py-2.5 bg-[#fbf9f4] border border-[#1a1209]/15 rounded-lg text-[#1a1209] focus:outline-none focus:border-[#8B6914] focus:ring-2 focus:ring-[#8B6914]/20 transition font-['Jost'] text-sm"
+                >
+                  <option value="belts">Belts</option>
+                  <option value="wallets">Wallets</option>
+                  <option value="cardholders">Cardholders</option>
+                  <option value="straps">Watch Straps &amp; Care</option>
+                  <option value="essentials">Essentials &amp; Others</option>
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#1a1209]/70 mb-2">
+                  Watch Shape *
+                </label>
+                <select
+                  value={formData.watchShape}
+                  onChange={(e) => setFormData(prev => ({ ...prev, watchShape: e.target.value }))}
+                  required
+                  className="w-full px-4 py-2.5 bg-[#fbf9f4] border border-[#1a1209]/15 rounded-lg text-[#1a1209] focus:outline-none focus:border-[#8B6914] focus:ring-2 focus:ring-[#8B6914]/20 transition font-['Jost'] text-sm"
+                >
+                  <option value="Round">Round</option>
+                  <option value="Square">Square</option>
+                  <option value="Oval">Oval</option>
+                  <option value="Rectangular">Rectangular</option>
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#1a1209]/70 mb-2">
@@ -950,7 +995,7 @@ export default function EditProductPage() {
                   {/* Swatch Image Upload */}
                   <div>
                     <label className="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#1a1209]/70 mb-2">
-                      watch Image <span className="text-[#8B6914]">(Displayed on product page)</span>
+                      {isAccessory ? 'Variant Image' : 'watch Image'} <span className="text-[#8B6914]">(Displayed on product page)</span>
                     </label>
                     <div className="flex items-center gap-3">
                       {(variant.previewUrl || variant.image?.url) ? (
@@ -967,7 +1012,7 @@ export default function EditProductPage() {
                       ) : (
                         <label className="flex flex-col items-center justify-center w-16 h-16 border-2 border-dashed border-[#8B6914]/40 rounded-lg cursor-pointer hover:border-[#8B6914] hover:bg-[#8B6914]/5 transition-colors bg-white">
                           <svg className="w-5 h-5 text-[#8B6914]/60 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                          <span className="text-[9px] text-[#8B6914]/80 font-semibold text-center leading-tight">Upload<br />watch</span>
+                          <span className="text-[9px] text-[#8B6914]/80 font-semibold text-center leading-tight">Upload<br />{isAccessory ? 'photo' : 'watch'}</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -978,12 +1023,12 @@ export default function EditProductPage() {
                       )}
                       {(variant.previewUrl || variant.image?.url) && (
                         <span className="text-xs text-[#1a1209]/60 leading-snug">
-                          watch ready for <strong>{variant.colorName || 'this variant'}</strong>
+                          {isAccessory ? 'Photo' : 'watch'} ready for <strong>{variant.colorName || 'this variant'}</strong>
                         </span>
                       )}
                       {!(variant.previewUrl || variant.image?.url) && (
                         <span className="text-xs text-[#1a1209]/40 leading-snug">
-                          Upload a color watch photo — shown as a clickable thumbnail on the product page
+                          Upload a color {isAccessory ? 'variant' : 'watch'} photo — shown as a clickable thumbnail on the product page
                         </span>
                       )}
                     </div>
@@ -1026,13 +1071,15 @@ export default function EditProductPage() {
         <div className="bg-white rounded-xl border border-[#1a1209]/10 p-6">
           <h3 className="font-['Jost'] font-semibold text-[#1a1209] mb-4">Categories & Classification</h3>
 
-          {/* Target Watch Audience / Gender Selection */}
+          {/* Target Audience / Gender Selection */}
           <div className="mb-6 pb-6 border-b border-[#1a1209]/10">
             <label className="block text-[11px] font-semibold tracking-[0.2em] uppercase text-[#1a1209]/70 mb-2">
-              Watch Classification / Target Gender *
+              {isAccessory ? 'Target Audience *' : 'Watch Classification / Target Gender *'}
             </label>
             <p className="text-xs text-[#1a1209]/50 mb-3 font-['Jost']">
-              Select whether this watch is designed for Men (Gents), Women (Ladies), or Both (Unisex). This powers customer filtering on the website.
+              {isAccessory
+                ? 'Select whether this accessory is tailored for Men (Gents), Women (Ladies), or Both (Unisex).'
+                : 'Select whether this watch is designed for Men (Gents), Women (Ladies), or Both (Unisex). This powers customer filtering on the website.'}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className={`flex items-center gap-3 p-3.5 rounded-lg border cursor-pointer transition-all ${targetGender === 'Gents'
@@ -1047,7 +1094,7 @@ export default function EditProductPage() {
                   onChange={() => setTargetGender('Gents')}
                   className="w-4 h-4 text-[#8B6914] border-[#1a1209]/20 focus:ring-[#8B6914]"
                 />
-                <span className="text-sm font-['Jost'] font-medium">Men's Watch (Gents)</span>
+                <span className="text-sm font-['Jost'] font-medium">{isAccessory ? "Men's Accessory (Gents)" : "Men's Watch (Gents)"}</span>
               </label>
 
               <label className={`flex items-center gap-3 p-3.5 rounded-lg border cursor-pointer transition-all ${targetGender === 'Ladies'
@@ -1062,7 +1109,7 @@ export default function EditProductPage() {
                   onChange={() => setTargetGender('Ladies')}
                   className="w-4 h-4 text-[#8B6914] border-[#1a1209]/20 focus:ring-[#8B6914]"
                 />
-                <span className="text-sm font-['Jost'] font-medium">Women's Watch (Ladies)</span>
+                <span className="text-sm font-['Jost'] font-medium">{isAccessory ? "Women's Accessory (Ladies)" : "Women's Watch (Ladies)"}</span>
               </label>
 
               <label className={`flex items-center gap-3 p-3.5 rounded-lg border cursor-pointer transition-all ${targetGender === 'Unisex'
@@ -1077,7 +1124,7 @@ export default function EditProductPage() {
                   onChange={() => setTargetGender('Unisex')}
                   className="w-4 h-4 text-[#8B6914] border-[#1a1209]/20 focus:ring-[#8B6914]"
                 />
-                <span className="text-sm font-['Jost'] font-medium">Unisex Watch (Both)</span>
+                <span className="text-sm font-['Jost'] font-medium">{isAccessory ? 'Unisex Accessory (Both)' : 'Unisex Watch (Both)'}</span>
               </label>
             </div>
           </div>
@@ -1088,7 +1135,7 @@ export default function EditProductPage() {
                 Collection Sections
               </label>
               <div className="space-y-2">
-                {(['sports', 'new', 'luxury', 'limited', 'bestsellers'] as CollectionSection[]).map((section) => (
+                {(['sports', 'new', 'luxury', 'limited', 'bestsellers', 'accessories'] as CollectionSection[]).map((section) => (
                   <label key={section} className="flex items-center gap-3 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1161,7 +1208,10 @@ export default function EditProductPage() {
           <div className="mb-4">
             <span className="text-[11px] font-semibold text-[#1a1209]/60 uppercase tracking-wider block mb-2">Quick Suggestions:</span>
             <div className="flex flex-wrap gap-1.5">
-              {['Case Size', 'Case Material', 'Strap Material', 'Movement', 'Water Resistance', 'Glass Type', 'Dial Color'].map((suggestion) => (
+              {(isAccessory
+                ? ['Material', 'Dimensions', 'Size / Waist Fit', 'Buckle / Hardware', 'Finish', 'Compartments / Slots', 'Lining', 'Care Instructions']
+                : ['Case Size', 'Case Material', 'Strap Material', 'Movement', 'Water Resistance', 'Glass Type', 'Dial Color']
+              ).map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
@@ -1397,7 +1447,7 @@ export default function EditProductPage() {
                 Processing...
               </>
             ) : (
-              'Update Product'
+              isAccessory ? 'Update Accessory' : 'Update Watch'
             )}
           </button>
         </div>

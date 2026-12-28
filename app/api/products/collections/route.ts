@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/lib/models/Product';
 
-export type CollectionSection = 'sports' | 'new' | 'luxury' | 'limited' | 'bestsellers';
+export type CollectionSection = 'sports' | 'new' | 'luxury' | 'limited' | 'bestsellers' | 'accessories';
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,11 +15,32 @@ export async function GET(req: NextRequest) {
     const section = req.nextUrl.searchParams.get('section') as CollectionSection | null;
     const limit   = parseInt(req.nextUrl.searchParams.get('limit') ?? '10', 10);
 
-    // Strictly enforce isActive: true and showOnHome: true for homepage collections
-    const filter: Record<string, unknown> = {
+    if (section === 'accessories') {
+      const accessories = await Product
+        .find({
+          isActive: true,
+          $or: [
+            { productType: 'accessory' },
+            { collectionSections: 'accessories' },
+          ],
+        })
+        .select('title modelNo price thumbnail colorVariants stickerEnabled stickerText collectionSections images specifications description productType accessoryCategory')
+        .sort({ showOnHome: -1, createdAt: -1 })
+        .limit(Math.min(limit, 10))
+        .lean();
+
+      return NextResponse.json({ success: true, data: accessories || [] });
+    }
+
+    // Strictly enforce isActive: true, showOnHome: true, and exclude accessories for watch collections
+    const watchBaseFilter: Record<string, unknown> = {
       isActive: true,
       showOnHome: true,
+      productType: { $ne: 'accessory' },
+      collectionSections: { $ne: 'accessories' },
     };
+
+    const filter: Record<string, unknown> = { ...watchBaseFilter };
 
     if (section) {
       filter['$or'] = [
@@ -32,15 +53,15 @@ export async function GET(req: NextRequest) {
 
     let products = await Product
       .find(filter)
-      .select('title modelNo price thumbnail colorVariants stickerEnabled stickerText collectionSections images specifications description')
+      .select('title modelNo price thumbnail colorVariants stickerEnabled stickerText collectionSections images specifications description productType')
       .limit(Math.min(limit, 10))
       .sort({ createdAt: -1 })
       .lean();
 
     if (!products || products.length === 0) {
       products = await Product
-        .find({ isActive: true, showOnHome: true })
-        .select('title modelNo price thumbnail colorVariants stickerEnabled stickerText collectionSections images specifications description')
+        .find(watchBaseFilter)
+        .select('title modelNo price thumbnail colorVariants stickerEnabled stickerText collectionSections images specifications description productType')
         .limit(Math.min(limit, 10))
         .sort({ createdAt: -1 })
         .lean();

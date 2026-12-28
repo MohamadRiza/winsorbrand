@@ -25,10 +25,12 @@ const warrantyValues: WarrantyOption[] = [
 
 const ProductSchema = new Schema<IProduct & Document>(
   {
+    productType:       { type: String, enum: ['watch', 'accessory'], default: 'watch' },
+    accessoryCategory: { type: String, default: '', trim: true },
     title:      { type: String, required: true, trim: true },
     brand:      { type: String, default: 'Winsor', immutable: true },
     modelNo:    { type: String, required: true, trim: true },
-    watchShape: { type: String, required: true, trim: true },
+    watchShape: { type: String, required: false, default: '', trim: true },
 
     price: { type: Number, required: true, min: 0 },
     description: {
@@ -78,7 +80,7 @@ const ProductSchema = new Schema<IProduct & Document>(
 
     collectionSections: {
       type:    [String],
-      enum:    ['sports', 'new', 'luxury', 'limited', 'bestsellers'],
+      enum:    ['sports', 'new', 'luxury', 'limited', 'bestsellers', 'accessories'],
       default: [],
     },
 

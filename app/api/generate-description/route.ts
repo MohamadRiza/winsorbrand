@@ -102,6 +102,47 @@ const generateFallback = ({
   return `${p1}\n\n${p2}\n\n${p3}`;
 };
 
+// Accessory-specific fallback generator (belts, wallets, cardholders, straps & lifestyle goods)
+const generateAccessoryFallback = ({
+  title,
+  accessoryCategory,
+  targetGender,
+  colorVariants,
+  giftCategories,
+}: {
+  title: string;
+  accessoryCategory?: string;
+  targetGender?: string;
+  colorVariants?: string[];
+  giftCategories?: string[];
+}): string => {
+  const category = (accessoryCategory || 'accessory').toLowerCase();
+  const gender = (targetGender || '').toLowerCase();
+  const isLadies = gender.includes('ladies') || gender.includes('women');
+  const isGents = gender.includes('gents') || gender.includes('men');
+
+  let p1 = '';
+  if (isLadies) {
+    p1 = `Crafted for the woman who appreciates understated luxury, the ${title} brings refined poise to everyday carry and tailored styling. As a signature piece in our ${category} collection, it pairs tactile craftsmanship with clean modern proportions that transition smoothly from daytime engagements to evening occasions.`;
+  } else if (isGents) {
+    p1 = `Designed for the modern gentleman, the ${title} delivers quiet sophistication and everyday durability in equal measure. Part of Winsor's curated ${category} line, it complements formal tailoring and smart-casual attire alike while pairing seamlessly with your favorite Winsor timepiece.`;
+  } else {
+    p1 = `Blending timeless utility with unmistakable Winsor elegance, the ${title} elevates your daily essentials with curated materials and clean artisanal finishing. Thoughtfully proportioned within our ${category} lineup, it is made to endure daily wear while preserving its distinguished character.`;
+  }
+
+  const cleanColors = (colorVariants || []).map(c => toTitleCase(c)).filter(Boolean);
+  const p2 = cleanColors.length > 0
+    ? `Available in distinguished finishes including ${formatList(cleanColors)}, each detail — from fine stitching to subtly brushed hardware — is selected to harmonize effortlessly with your personal wardrobe and accessories.`
+    : `Every stitch, edge finish, and hardware accent reflects disciplined craftsmanship, ensuring a supple feel in hand and enduring structural poise over years of daily use.`;
+
+  const cleanGifts = (giftCategories || []).map(g => toTitleCase(g)).filter(Boolean);
+  const p3 = cleanGifts.length > 0
+    ? `Presented in signature Winsor gift packaging, the ${title} makes a thoughtful choice for ${formatList(cleanGifts)} or any milestone worth celebrating.`
+    : `Presented in signature Winsor presentation packaging, it stands out as a refined personal upgrade or a memorable gift crafted to pair with every moment.`;
+
+  return `${p1}\n\n${p2}\n\n${p3}`;
+};
+
 export async function POST(req: NextRequest) {
   try {
     const auth = await verifyPermissions(req, ['products_create', 'products_update'], 'any');
@@ -110,6 +151,8 @@ export async function POST(req: NextRequest) {
     }
 
     const {
+      productType,
+      accessoryCategory,
       title,
       modelNo,
       watchShape,
@@ -127,7 +170,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Title and Model Number are required' }, { status: 400 });
     }
 
+    const isAccessory =
+      productType === 'accessory' ||
+      (Array.isArray(collectionSections) && collectionSections.includes('accessories'));
     const shape = watchShape || 'Round';
+    const categoryLabel = accessoryCategory || 'Luxury Accessory';
     const genderLabel = targetGender === 'Ladies' ? "Women's / Ladies" : targetGender === 'Gents' ? "Men's / Gentlemen" : 'Unisex';
 
     const colorsList = Array.isArray(colorVariants)
@@ -145,7 +192,7 @@ export async function POST(req: NextRequest) {
       : [];
     const giftsFormatted = giftsList.length > 0 ? giftsList.join(', ') : '';
 
-    const cacheKey = `${title}-${modelNo}-${shape}-${targetGender}-${colorsList.join(',')}-${collectionsList.join(',')}-${giftsList.join(',')}`;
+    const cacheKey = `${isAccessory ? 'acc' : 'watch'}-${categoryLabel}-${title}-${modelNo}-${shape}-${targetGender}-${colorsList.join(',')}-${collectionsList.join(',')}-${giftsList.join(',')}`;
     const cached = cache.get(cacheKey);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
       return NextResponse.json({ description: cached.response, cached: true });
@@ -160,7 +207,25 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const prompt = `You are a master luxury watch copywriter for Winsor, an esteemed watch brand in Sri Lanka.
+    const prompt = isAccessory
+      ? `You are a master luxury leather goods & lifestyle accessories copywriter for Winsor in Sri Lanka.
+Write a captivating, high-converting product description for a luxury accessory (NOT a watch — do NOT mention watch dials, bezels, wrists, or movements) in 2 to 3 fluid, elegant paragraphs.
+
+Product Context:
+- Accessory Title: ${title}
+- Accessory Category: ${categoryLabel}
+- Target Audience: ${genderLabel}
+${colorsFormatted ? `- Available Colors / Finishes: ${colorsFormatted}` : ''}
+${giftsFormatted ? `- Gifting Occasions & Milestones: ${giftsFormatted}` : ''}
+${extraSpecsText ? `- Confirmed Specifications: ${extraSpecsText}` : ''}
+
+Strict Copywriting Guidelines:
+1. Write exclusively in 2 to 3 cohesive, beautifully written editorial paragraphs.
+2. DO NOT include section headers, bullet lists, or metadata labels like "Price (LKR)", "Model Number:", or "Key Specifications:".
+3. Highlight the material craftsmanship, practical everyday elegance, available color/finish variants, and how effortlessly it pairs with a refined wardrobe or Winsor timepiece.
+4. DO NOT invent unsupported materials or dimensions unless confirmed above, and NEVER refer to the item as a wristwatch or timepiece.
+5. Maintain an authentic, prestigious luxury brand tone.`
+      : `You are a master luxury watch copywriter for Winsor, an esteemed watch brand in Sri Lanka.
 Write a captivating, high-converting product description for a wristwatch in 2 to 3 fluid, elegant paragraphs.
 
 Product Context:
@@ -225,14 +290,22 @@ Strict Copywriting Guidelines:
     }
 
     // High-quality local fallback generator adhering to the 3-paragraph editorial standard
-    const fallbackDesc = generateFallback({
-      title,
-      watchShape: shape,
-      targetGender,
-      colorVariants: colorsList,
-      collectionSections: collectionsList,
-      giftCategories: giftsList,
-    });
+    const fallbackDesc = isAccessory
+      ? generateAccessoryFallback({
+          title,
+          accessoryCategory: categoryLabel,
+          targetGender,
+          colorVariants: colorsList,
+          giftCategories: giftsList,
+        })
+      : generateFallback({
+          title,
+          watchShape: shape,
+          targetGender,
+          colorVariants: colorsList,
+          collectionSections: collectionsList,
+          giftCategories: giftsList,
+        });
 
     cache.set(cacheKey, { response: fallbackDesc, timestamp: Date.now() });
 

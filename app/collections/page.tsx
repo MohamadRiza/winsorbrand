@@ -281,9 +281,11 @@ export default function CollectionsPage() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo
+  // Filtered Products Memo (Watch Collections only — excludes accessories)
   const filteredProducts = useMemo(() => {
-    let result = [...products];
+    let result = products.filter(
+      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
+    );
 
     // 1. Text Search Filter
     if (searchQuery.trim()) {
@@ -2059,7 +2061,7 @@ export default function CollectionsPage() {
                         <Link href={`/collections/${product._id}`} className="watch-card-title-link">
                           <h3 className="watch-card-title">{product.title}</h3>
                           <p className="watch-card-specs">
-                            {product.specifications?.Material || '316L Stainless Steel'} · {product.specifications?.['Case Size'] || '40mm'}
+                            {`${product.specifications?.Material || '316L Stainless Steel'} · ${product.specifications?.['Case Size'] || '40mm'}`}
                           </p>
                         </Link>
 

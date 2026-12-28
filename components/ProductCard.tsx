@@ -57,10 +57,15 @@ export default function ProductCard({
     badgeText = 'BEST SELLER';
   } else if (product.collectionSections?.includes('limited')) {
     badgeText = 'LIMITED';
+  } else if (product.productType === 'accessory' || product.collectionSections?.includes('accessories')) {
+    badgeText = 'ACCESSORY';
   }
 
-  const material = product.specifications?.Material || 'Stainless Steel';
-  const caseSize = product.specifications?.['Case Size'] || product.specifications?.['Case Diameter'] || '40mm';
+  const isAccessory = Boolean(product.productType === 'accessory' || product.collectionSections?.includes('accessories'));
+  const material = product.specifications?.Material || (isAccessory ? 'Genuine Leather' : 'Stainless Steel');
+  const secondSpec = isAccessory
+    ? (product.specifications?.Size || product.specifications?.Dimensions || product.specifications?.Finish || 'Winsor Accessories')
+    : (product.specifications?.['Case Size'] || product.specifications?.['Case Diameter'] || '40mm');
 
   return (
     <div className="watch-card-container">
@@ -83,7 +88,7 @@ export default function ProductCard({
         <Link href={`/collections/${product._id}`} className="watch-card-title-link">
           <h3 className="watch-card-title">{product.title}</h3>
           <p className="watch-card-specs">
-            {material} - {caseSize}
+            {material} - {secondSpec}
           </p>
         </Link>
 

@@ -396,8 +396,14 @@ function FullProductModal({ item, onClose }: { item: PendingApprovalItem; onClos
                   <p style={{ margin: '3px 0 0', fontSize: '12px', fontWeight: 600, color: '#1a1209' }}>{p.specifications?.Gender || 'Unisex'}</p>
                 </div>
                 <div style={{ padding: '10px 12px', background: '#fff', border: '1px solid rgba(139,105,20,0.15)', borderRadius: '10px' }}>
-                  <span style={{ fontSize: '10px', color: 'rgba(26,18,9,0.5)', textTransform: 'uppercase', fontWeight: 600 }}>Watch Shape</span>
-                  <p style={{ margin: '3px 0 0', fontSize: '12px', fontWeight: 600, color: '#1a1209' }}>{p.watchShape || 'Round'}</p>
+                  <span style={{ fontSize: '10px', color: 'rgba(26,18,9,0.5)', textTransform: 'uppercase', fontWeight: 600 }}>
+                    {(p.productType === 'accessory' || p.collectionSections?.includes('accessories')) ? 'Accessory Type' : 'Watch Shape'}
+                  </span>
+                  <p style={{ margin: '3px 0 0', fontSize: '12px', fontWeight: 600, color: '#1a1209', textTransform: 'capitalize' }}>
+                    {(p.productType === 'accessory' || p.collectionSections?.includes('accessories'))
+                      ? (p.specifications?.['Accessory Type'] || p.accessoryCategory || 'Accessory')
+                      : (p.watchShape || 'Round')}
+                  </p>
                 </div>
                 <div style={{ padding: '10px 12px', background: '#fff', border: '1px solid rgba(139,105,20,0.15)', borderRadius: '10px' }}>
                   <span style={{ fontSize: '10px', color: 'rgba(26,18,9,0.5)', textTransform: 'uppercase', fontWeight: 600 }}>Warranty Duration</span>

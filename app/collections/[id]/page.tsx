@@ -53,11 +53,16 @@ export async function generateMetadata({
       };
     }
 
+    const isAccessory = product.productType === 'accessory' || (Array.isArray(product.collectionSections) && product.collectionSections.includes('accessories'));
     const cleanTitle = formatCleanTitle(product.title);
-    const title = `${cleanTitle} (Ref. ${product.modelNo}) — Winsor Luxury Timepiece`;
+    const title = isAccessory
+      ? `${cleanTitle} (Ref. ${product.modelNo}) — Winsor Luxury Accessory`
+      : `${cleanTitle} (Ref. ${product.modelNo}) — Winsor Luxury Timepiece`;
     const description = product.description
       ? product.description.replace(/<[^>]*>/g, '').trim().slice(0, 160)
-      : `Discover the ${cleanTitle} (Model #${product.modelNo}) by Winsor. Precision Japan movement timepiece crafted across Dubai, India, and Sri Lanka with 1-year international warranty & nationwide fixed MRP.`;
+      : isAccessory
+        ? `Discover the ${cleanTitle} (Model #${product.modelNo}) from Winsor Accessories. Curated leather goods & lifestyle essentials crafted to pair effortlessly with every Winsor timepiece.`
+        : `Discover the ${cleanTitle} (Model #${product.modelNo}) by Winsor. Precision Japan movement timepiece crafted across Dubai, India, and Sri Lanka with 1-year international warranty & nationwide fixed MRP.`;
 
     const canonicalUrl = `${baseUrl}/collections/${id}`;
 
@@ -157,6 +162,7 @@ export default async function ProductPage({
       const product: any = await Product.findById(id).lean();
 
       if (product && product.isActive !== false) {
+        const isAccessory = product.productType === 'accessory' || (Array.isArray(product.collectionSections) && product.collectionSections.includes('accessories'));
         const cleanTitle = formatCleanTitle(product.title);
         const canonicalUrl = `${baseUrl}/collections/${id}`;
 
@@ -239,7 +245,7 @@ export default async function ProductPage({
           description: productDescription,
           sku: product.modelNo || id,
           mpn: product.modelNo || id,
-          category: 'Watches',
+          category: isAccessory ? 'Accessories' : 'Watches',
           brand: {
             '@type': 'Brand',
             name: product.brand || 'Winsor',
@@ -316,8 +322,8 @@ export default async function ProductPage({
             {
               '@type': 'ListItem',
               position: 2,
-              name: 'Collections',
-              item: `${baseUrl}/collections`,
+              name: isAccessory ? 'Accessories' : 'Collections',
+              item: isAccessory ? `${baseUrl}/accessories` : `${baseUrl}/collections`,
             },
             {
               '@type': 'ListItem',

@@ -52,7 +52,7 @@ export async function POST(req: Request) {
       const [retailers, products] = await Promise.all([
         Retailer.find({ isActive: true }).lean().catch(() => []),
         Product.find({ isActive: true, isArchived: { $ne: true } })
-          .select('title modelNo price watchShape specifications gender inStock')
+          .select('title modelNo price watchShape productType accessoryCategory collectionSections specifications gender inStock')
           .limit(35)
           .lean()
           .catch(() => [])
@@ -70,7 +70,11 @@ export async function POST(req: Request) {
         products.forEach((p: any) => {
           const priceStr = typeof p.price === 'number' ? `LKR ${p.price.toLocaleString()}` : `${p.price}`;
           const stockStr = p.inStock === false ? ' [Out of Stock]' : ' [In Stock]';
-          productContext += `- ${p.title} (Model: ${p.modelNo || 'N/A'}, Shape: ${p.watchShape || 'Classic'}, Price: ${priceStr}${stockStr})\n`;
+          const isAcc = p.productType === 'accessory' || p.collectionSections?.includes('accessories');
+          const detailStr = isAcc
+            ? `Category: ${p.specifications?.['Accessory Type'] || p.accessoryCategory || 'Accessory'}`
+            : `Shape: ${p.watchShape || 'Classic'}`;
+          productContext += `- ${p.title} (Model: ${p.modelNo || 'N/A'}, ${detailStr}, Price: ${priceStr}${stockStr})\n`;
         });
       } else {
         productContext += "Explore our curated collections online: Men's (/mens), Women's (/womens), Sports (/sports), and Limited Editions (/limited-edition).\n";

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -157,7 +157,8 @@ const NAV_ITEMS: NavItem[] = [
     icon: ProductsIcon,
     children: [
       { label: 'All Products', href: '/admin/products', icon: () => <></> },
-      { label: 'Add New', href: '/admin/products/new', icon: () => <></> },
+      { label: 'Add New Watches', href: '/admin/products/new', icon: () => <></> },
+      { label: 'Add New Accessories', href: '/admin/products/new-accessory', icon: () => <></> },
       { label: 'Categories', href: '/admin/products/categories', icon: () => <></> },
     ]
   },
@@ -259,8 +260,22 @@ export default function Sidebar({
 }: SidebarProps): React.JSX.Element {
   const pathname = usePathname();
   const router = useRouter();
-  const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
+  const [openSubmenu, setOpenSubmenu] = useState<string | null>(() => {
+    const matchedParent = NAV_ITEMS.find(
+      item => item.children && (pathname === item.href || pathname?.startsWith(item.href + '/'))
+    );
+    return matchedParent ? matchedParent.label : null;
+  });
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const matchedParent = NAV_ITEMS.find(
+      item => item.children && (pathname === item.href || pathname?.startsWith(item.href + '/'))
+    );
+    if (matchedParent) {
+      setOpenSubmenu(matchedParent.label);
+    }
+  }, [pathname]);
   
   // Local state fallback if not managed by parent
   const [localCollapsed, setLocalCollapsed] = useState(false);
@@ -301,7 +316,8 @@ export default function Sidebar({
         return userPermissions.some(p => ['products_read', 'products_create', 'products_update', 'products_delete', 'categories_manage'].includes(p));
       case 'All Products':
         return userPermissions.includes('products_read');
-      case 'Add New':
+      case 'Add New Watches':
+      case 'Add New Accessories':
         return userPermissions.includes('products_create');
       case 'Categories':
         return userPermissions.includes('categories_manage');
@@ -588,7 +604,7 @@ export default function Sidebar({
                     paddingLeft: '12px'
                   }}>
                     {item.children?.map((child) => {
-                      const childActive = isActive(child.href);
+                      const childActive = pathname === child.href;
                       return (
                         <Link
                           key={child.href}

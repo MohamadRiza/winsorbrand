@@ -582,6 +582,7 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
   }
 
   const isSoldOut = !!(product.isSoldOut || (selectedVariant && selectedVariant.qty === 0));
+  const isAccessory = Boolean(product.productType === 'accessory' || product.collectionSections?.includes('accessories'));
   const specs = Object.entries(product.specifications || {});
   const whatsappMessage = [
     `Hello Winsor, I would like to inquire about "${product.title}"`,
@@ -2296,11 +2297,17 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
             <nav aria-label="Breadcrumb" className="pdp-breadcrumb">
               <Link href="/">Home</Link>
               <span>/</span>
-              <Link href={getProductGender(product) === 'Ladies' ? '/womens' : '/mens'}>
-                {getProductGender(product) === 'Ladies' ? "Women's" : "Men's"}
-              </Link>
-              <span>/</span>
-              <Link href="/collections">Collections</Link>
+              {isAccessory ? (
+                <Link href="/accessories">Accessories</Link>
+              ) : (
+                <>
+                  <Link href={getProductGender(product) === 'Ladies' ? '/womens' : '/mens'}>
+                    {getProductGender(product) === 'Ladies' ? "Women's" : "Men's"}
+                  </Link>
+                  <span>/</span>
+                  <Link href="/collections">Collections</Link>
+                </>
+              )}
               <span>/</span>
               <span className="text-[#141414] font-medium capitalize">{product.title}</span>
             </nav>
@@ -2611,12 +2618,25 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
                     </svg>
                     <span>Free Delivery</span>
                   </div>
-                  <Link href="/warranty" target="_blank" className="pdp-inline-trust-cell hover:text-[#8B6914] transition-colors">
-                    <svg className="w-3.5 h-3.5 text-[#8B6914] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                    </svg>
-                    <span className="underline decoration-[#8B6914]/35">1-Year Warranty</span>
-                  </Link>
+                  {isAccessory && (!product.warranty || product.warranty === 'no_warranty') ? (
+                    <div className="pdp-inline-trust-cell">
+                      <svg className="w-3.5 h-3.5 text-[#8B6914] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                      </svg>
+                      <span>Authentic Craft</span>
+                    </div>
+                  ) : (
+                    <Link href="/warranty" target="_blank" className="pdp-inline-trust-cell hover:text-[#8B6914] transition-colors">
+                      <svg className="w-3.5 h-3.5 text-[#8B6914] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                      </svg>
+                      <span className="underline decoration-[#8B6914]/35">
+                        {product.warranty && product.warranty !== 'no_warranty'
+                          ? `${WARRANTY_LABELS[product.warranty]} Warranty`
+                          : '1-Year Warranty'}
+                      </span>
+                    </Link>
+                  )}
                   <div className="pdp-inline-trust-cell">
                     <svg className="w-3.5 h-3.5 text-[#8B6914] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5" />
@@ -2645,10 +2665,13 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
                 {/* Product Description */}
                 <div className="mb-2">
                   <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#141414] mb-1.5">
-                    Timepiece Notes
+                    {isAccessory ? 'Accessory Notes' : 'Timepiece Notes'}
                   </h3>
                   <p className="text-[13px] text-[#141414]/72 leading-relaxed">
-                    {product.description || `The ${product.title} embodies timeless restraint and everyday precision — pairing a balanced case silhouette with dependable Japanese movement architecture.`}
+                    {product.description ||
+                      (isAccessory
+                        ? `The ${product.title} embodies timeless restraint and everyday refinement — crafted from curated materials and hardware designed to pair effortlessly with your Winsor timepiece.`
+                        : `The ${product.title} embodies timeless restraint and everyday precision — pairing a balanced case silhouette with dependable Japanese movement architecture.`)}
                   </p>
                 </div>
 
@@ -2665,7 +2688,11 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
                     </button>
                     {detailsOpen && (
                       <div className="text-xs text-[#141414]/68 pt-1 pb-3 space-y-2 leading-relaxed">
-                        <p className="m-0">Hand-finished housing engineered around tested Japanese calibre accuracy.</p>
+                        <p className="m-0">
+                          {isAccessory
+                            ? 'Finished with curated leather and refined metal hardware built to Winsor quality standards.'
+                            : 'Hand-finished housing engineered around tested Japanese calibre accuracy.'}
+                        </p>
                         {specs.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 pt-2">
                             {specs.map(([label, value]) => (
@@ -2711,7 +2738,9 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
                     </button>
                     {warrantyOpen && (
                       <div className="text-xs text-[#141414]/68 pt-1 pb-3 leading-relaxed">
-                        Avoid prolonged exposure to strong magnetic fields. Wipe casing and strap gently with a clean microfiber cloth. Supported by Winsor&apos;s 1-year official service &amp; battery care warranty.
+                        {isAccessory
+                          ? 'Keep leather away from prolonged moisture, direct heat, and harsh chemicals. Wipe gently with a dry soft cloth and store in the provided Winsor presentation pouch when not in use.'
+                          : "Avoid prolonged exposure to strong magnetic fields. Wipe casing and strap gently with a clean microfiber cloth. Supported by Winsor's 1-year official service & battery care warranty."}
                       </div>
                     )}
                   </div>

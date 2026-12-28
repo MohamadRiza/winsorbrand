@@ -55,6 +55,13 @@ const COLLECTIONS = [
       { label: "Collector's Piece", href: '/limited-edition' },
     ]
   },
+  {
+    key: 'accessories', label: 'ACCESSORIES', href: '/accessories', items: [
+      { label: 'Luxury Belts', href: '/accessories?type=belts' },
+      { label: 'Leather Wallets', href: '/accessories?type=wallets' },
+      { label: 'Watch Straps & Care', href: '/accessories?type=straps' },
+    ]
+  },
 ];
 
 // Icon Components
@@ -124,7 +131,7 @@ export default function Navbar() {
   const { totalItemsCount } = useCart();
   const pathname = usePathname();
   const router = useRouter();
-  const isTransparentPage = pathname === '/' || pathname === '/collections' || pathname === '/customer-care' || pathname === '/gifts' || pathname === '/retailers' || pathname === '/mens' || pathname === '/womens' || pathname === '/sports' || pathname === '/limited-edition' || pathname === '/limited' || pathname === '/new-arrivals';
+  const isTransparentPage = pathname === '/' || pathname === '/collections' || pathname === '/customer-care' || pathname === '/gifts' || pathname === '/retailers' || pathname === '/mens' || pathname === '/womens' || pathname === '/sports' || pathname === '/limited-edition' || pathname === '/limited' || pathname === '/new-arrivals' || pathname === '/accessories';
 
   const [isTransparent, setIsTransparent] = useState(true);
   const [isVisible, setIsVisible] = useState(true);
@@ -255,6 +262,7 @@ export default function Navbar() {
     const updateHeroHeight = () => {
       const hero = document.getElementById('hero') 
         || document.querySelector('.collections-hero-banner') 
+        || document.querySelector('.acc-hero-section')
         || document.querySelector('.care-hero') 
         || document.querySelector('.gifts-hero-banner') 
         || document.querySelector('.locator-hero-banner') 
@@ -753,7 +761,7 @@ export default function Navbar() {
                       </div>
                     ) : (
                       <div style={{ padding: '24px 16px', textAlign: 'center', color: 'rgba(20, 20, 20, 0.5)', fontFamily: "'Jost', sans-serif", fontSize: '12px' }}>
-                        No watches found matching <span style={{ color: '#141414', fontWeight: 500 }}>"{searchQuery}"</span>
+                        No products found matching <span style={{ color: '#141414', fontWeight: 500 }}>"{searchQuery}"</span>
                       </div>
                     )}
                   </div>
@@ -843,7 +851,7 @@ export default function Navbar() {
 
         {/* BOTTOM ROW - Desktop Collections */}
         <div className="wn-desk-only">
-          <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '0 40px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '48px' }}>
+          <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '0 40px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '42px' }}>
             {COLLECTIONS.map(col => {
               const isActive = pathname === col.href;
               return (

@@ -20,6 +20,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/limited-edition',
     '/new-arrivals',
     '/sports',
+    '/accessories',
     '/our-story',
     '/retailers',
     '/careers',

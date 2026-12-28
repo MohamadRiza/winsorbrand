@@ -119,9 +119,11 @@ function SportsCollectionContent() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo (Sports Focus)
+  // Filtered Products Memo (Sports watches focus, excludes accessories)
   const filteredProducts = useMemo(() => {
-    let result = [...products];
+    let result = products.filter(
+      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
+    );
 
     // 1. Text Search Filter
     if (searchQuery.trim()) {

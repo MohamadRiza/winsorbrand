@@ -15,12 +15,30 @@ export const WARRANTY_LABELS: Record<WarrantyOption, string> = {
   '2_years':   '2 Years',
 };
 
+export type ProductType = 'watch' | 'accessory';
+
+export type AccessoryCategory =
+  | 'belts'
+  | 'wallets'
+  | 'cardholders'
+  | 'straps'
+  | 'essentials';
+
+export const ACCESSORY_CATEGORY_LABELS: Record<AccessoryCategory, string> = {
+  belts: 'Belts',
+  wallets: 'Wallets',
+  cardholders: 'Cardholders',
+  straps: 'Watch Straps & Care',
+  essentials: 'Essentials & Others',
+};
+
 export type CollectionSection =
   | 'sports'
   | 'new'
   | 'luxury'
   | 'limited'
-  | 'bestsellers';
+  | 'bestsellers'
+  | 'accessories';
 
 export type GiftCategorySlug = string;
 
@@ -51,10 +69,12 @@ export interface IGiftCategory {
 
 export interface IProduct {
   _id?:        string;
+  productType?: ProductType;
+  accessoryCategory?: AccessoryCategory | string;
   title:       string;
   brand:       'Winsor';
   modelNo:     string;
-  watchShape:  string;
+  watchShape?: string;
   price:       number;
   description: string;
   warranty:    WarrantyOption;

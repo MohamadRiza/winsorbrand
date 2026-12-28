@@ -7,13 +7,14 @@ import { useCurrency } from '@/app/context/CurrencyContext';
 import { showWishlistToast } from '@/components/WinsorToaster';
 
 // ── Types ──────────────────────────────────────────────────────────────────
-type SectionKey = 'sports' | 'luxury' | 'limited' | 'new' | 'ladies';
+type SectionKey = 'sports' | 'luxury' | 'limited' | 'new' | 'accessories';
 
 interface CloudinaryAsset { url: string; publicId: string; }
 interface ColorVariant { colorName: string; colorHex: string; qty: number; image?: CloudinaryAsset; }
 
 interface WatchProduct {
   _id: string;
+  productType?: 'watch' | 'accessory';
   title: string;
   modelNo: string;
   price: number;
@@ -40,7 +41,7 @@ const SECTIONS: Section[] = [
   { key: 'luxury', label: 'Classic', heading: 'Classic Collection', sub: 'Where style meets timeless design' },
   { key: 'limited', label: 'Limited Edition', heading: 'Limited Edition', sub: 'Exclusive editions crafted in finite numbers' },
   { key: 'new', label: 'New Arrivals', heading: 'New Arrivals Collection', sub: 'The latest masterpieces added to our collection' },
-  { key: 'ladies', label: 'Ladies', heading: 'Ladies Collection', sub: 'Timeless luxury for her' },
+  { key: 'accessories', label: 'Accessories', heading: 'Accessories Collection', sub: 'Signature leather belts, wallets & refined everyday essentials' },
 ];
 
 // ── Watch Specs Formatter ──────────────────────────────────────────────────
@@ -51,6 +52,17 @@ const formatWatchSpecs = (product: WatchProduct) => {
       : (typeof product.specifications === 'string'
           ? (() => { try { return JSON.parse(product.specifications); } catch { return {}; } })()
           : product.specifications);
+
+    const isAccessory = product.productType === 'accessory' || product.collectionSections?.includes('accessories');
+    if (isAccessory) {
+      const accType = specs['Accessory Type'];
+      const mat = specs['Material'] || specs['material'];
+      const detail = specs['Dimensions'] || specs['Finish'] || specs['Size / Waist Fit'] || specs['Size'];
+      const accParts = [mat || accType, detail].filter(Boolean);
+      if (accParts.length > 0) {
+        return accParts.join(' - ');
+      }
+    }
 
     const diameter = specs['Case Size'] || specs['Diameter'] || specs['caseSize'] || specs['diameter'];
     const movement = specs['MovementType'] || specs['Movement'] || specs['movement'];
@@ -676,7 +688,7 @@ const CATEGORIES: CategoryCard[] = [
   { key: 'luxury', label: 'CLASSIC', image: '/category_HomeS/classic_nobg.webp', subLabel: 'COLLECTION' },
   { key: 'limited', label: 'LIMITED EDITION', image: '/category_HomeS/limitted_nobg.webp', subLabel: 'COLLECTION' },
   { key: 'new', label: 'NEW ARRIVALS', image: '/category_HomeS/new_arrivals_nobg.webp', subLabel: 'COLLECTION' },
-  { key: 'ladies', label: 'LADIES', image: '/category_HomeS/ladies_nobg.webp', subLabel: 'COLLECTION' },
+  { key: 'accessories', label: 'ACCESSORIES', image: '/category_HomeS/accessories_nobg_v2.webp', subLabel: 'COLLECTION' },
 ];
 
 export default function CollectionsSection() {
@@ -684,6 +696,7 @@ export default function CollectionsSection() {
   const [products, setProducts] = useState<WatchProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [allProducts, setAllProducts] = useState<Partial<Record<SectionKey, WatchProduct[]>>>({});
+  const allProductsRef = useRef<Partial<Record<SectionKey, WatchProduct[]>>>({});
   const [ratingsMap, setRatingsMap] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
   const fallbackProductsRef = useRef<WatchProduct[]>([]);
   const fetchedRatingIdsRef = useRef<Set<string>>(new Set());
@@ -720,51 +733,31 @@ export default function CollectionsSection() {
     }
   }, []);
 
-  const extractLadiesProducts = useCallback((source: WatchProduct[]): WatchProduct[] => {
-    const ladiesWatches = source.filter((p: any) => {
-      const specs = p.specifications instanceof Map
-        ? Object.fromEntries(p.specifications)
-        : (p.specifications || {});
-
-      const genderKey = Object.keys(specs).find(k => k.toLowerCase() === 'gender');
-      if (genderKey) {
-        const val = String(specs[genderKey]).toLowerCase();
-        if (val.includes('lady') || val.includes('women') || val.includes('female') || val.includes('ladies')) {
-          return true;
-        }
-      }
-
-      const titleLower = (p.title || '').toLowerCase();
-      const descLower = (p.description || '').toLowerCase();
-
-      return titleLower.includes('women') ||
-        titleLower.includes('ladies') ||
-        titleLower.includes('lady') ||
-        descLower.includes('women') ||
-        descLower.includes('ladies') ||
-        descLower.includes('lady');
-    });
-    return ladiesWatches.length > 0 ? ladiesWatches.slice(0, 10) : source.slice(0, 10);
-  }, []);
-
   const fetchSectionProducts = useCallback(async (sectionKey: SectionKey): Promise<WatchProduct[]> => {
     const fallback = fallbackProductsRef.current;
-    if (sectionKey === 'ladies') {
-      return extractLadiesProducts(fallback);
-    }
     try {
       const res = await fetch(`/api/products/collections?section=${sectionKey}&limit=10`);
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
         const data = await res.json();
-        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          return data.data;
+        if (data.success && Array.isArray(data.data)) {
+          if (sectionKey === 'accessories') {
+            return data.data;
+          }
+          if (data.data.length > 0) {
+            return data.data;
+          }
         }
       }
     } catch {
       // Fall back cleanly below
     }
-    return fallback.slice(0, 10);
-  }, [extractLadiesProducts]);
+    if (sectionKey === 'accessories') {
+      return [];
+    }
+    return fallback
+      .filter((p) => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories'))
+      .slice(0, 10);
+  }, []);
 
   // Fast 1-roundtrip mount fetch: fetch active 'sports' tab + home fallback in parallel,
   // then prefetch remaining tabs quietly in the background after initial paint settles.
@@ -789,7 +782,9 @@ export default function CollectionsSection() {
         }
         fallbackProductsRef.current = fallbackList;
 
-        let sportsList: WatchProduct[] = fallbackList.slice(0, 10);
+        let sportsList: WatchProduct[] = fallbackList
+          .filter((p) => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories'))
+          .slice(0, 10);
         if (sportsRes.ok && sportsRes.headers.get('content-type')?.includes('application/json')) {
           const spJson = await sportsRes.json().catch(() => null);
           if (spJson?.success && Array.isArray(spJson.data) && spJson.data.length > 0) {
@@ -799,18 +794,18 @@ export default function CollectionsSection() {
 
         if (cancelled) return;
 
-        const ladiesList = extractLadiesProducts(fallbackList);
-        setAllProducts((prev) => ({ ...prev, sports: sportsList, ladies: ladiesList }));
+        allProductsRef.current = { ...allProductsRef.current, sports: sportsList };
+        setAllProducts((prev) => ({ ...prev, sports: sportsList }));
         setProducts(sportsList);
         setLoading(false);
 
         // Fetch batched ratings for visible Sports cards (1 request instead of 10+)
         fetchRatingsForProducts(sportsList);
 
-        // Prefetch the other 3 tabs quietly in parallel after mobile initial load settles
+        // Prefetch the other 4 tabs quietly in parallel after mobile initial load settles
         idleTimer = setTimeout(async () => {
           if (cancelled) return;
-          const remaining: SectionKey[] = ['luxury', 'limited', 'new'];
+          const remaining: SectionKey[] = ['luxury', 'limited', 'new', 'accessories'];
           const results = await Promise.all(
             remaining.map(async (key) => [key, await fetchSectionProducts(key)] as const)
           );
@@ -818,7 +813,10 @@ export default function CollectionsSection() {
           setAllProducts((prev) => {
             const next = { ...prev };
             for (const [k, list] of results) {
-              if (!next[k]) next[k] = list;
+              if (!next[k]) {
+                next[k] = list;
+                allProductsRef.current[k] = list;
+              }
             }
             return next;
           });
@@ -834,22 +832,26 @@ export default function CollectionsSection() {
       cancelled = true;
       if (idleTimer) clearTimeout(idleTimer);
     };
-  }, [extractLadiesProducts, fetchRatingsForProducts, fetchSectionProducts]);
+  }, [fetchRatingsForProducts, fetchSectionProducts]);
 
   // Update products immediately when switching tabs (or fetch on-demand if clicked before prefetch)
   useEffect(() => {
-    const cached = allProducts[activeSection];
-    if (cached) {
+    const cached = allProductsRef.current[activeSection];
+    if (cached !== undefined) {
       setProducts(cached);
+      setLoading(false);
       fetchRatingsForProducts(cached);
       return;
     }
-    if (loading) return;
+    if (activeSection === 'sports' && !allProductsRef.current.sports) {
+      return; // Initial mount effect handles 'sports'
+    }
 
     let cancelled = false;
     setLoading(true);
     fetchSectionProducts(activeSection).then((list) => {
       if (cancelled) return;
+      allProductsRef.current[activeSection] = list;
       setAllProducts((prev) => ({ ...prev, [activeSection]: list }));
       setProducts(list);
       setLoading(false);
@@ -858,7 +860,7 @@ export default function CollectionsSection() {
     return () => {
       cancelled = true;
     };
-  }, [activeSection, allProducts, fetchRatingsForProducts, fetchSectionProducts, loading]);
+  }, [activeSection, fetchRatingsForProducts, fetchSectionProducts]);
 
   const scrollRafRef = useRef<number | null>(null);
 
@@ -904,7 +906,8 @@ export default function CollectionsSection() {
     : activeSection === 'luxury' ? 'CLASSIC'
       : activeSection === 'limited' ? 'LIMITED EDITION'
         : activeSection === 'new' ? 'NEW ARRIVALS'
-          : 'LADIES';
+          : 'ACCESSORIES';
+  const viewAllHref = activeSection === 'accessories' ? '/accessories' : '/collections';
 
   return (
     <section id="collections" style={{
@@ -968,6 +971,8 @@ export default function CollectionsSection() {
         .wn-cat-img-box {
           width: 100%;
           height: 120px;
+          padding: 0 6px;
+          box-sizing: border-box;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -1248,7 +1253,7 @@ export default function CollectionsSection() {
               </p>
             )}
           </div>
-          <Link href="/collections" style={{
+          <Link href={viewAllHref} style={{
             fontFamily: "'Jost', sans-serif",
             fontSize: '11px',
             fontWeight: 600,
@@ -1283,6 +1288,92 @@ export default function CollectionsSection() {
                 products.map((p, i) => (
                   <WatchCard key={p._id} product={p} index={i} ratingData={ratingsMap[p._id]} />
                 ))
+              ) : activeSection === 'accessories' ? (
+                <div style={{
+                  width: '100%',
+                  background: '#FAF8F4',
+                  border: '1px solid rgba(139, 105, 20, 0.22)',
+                  borderRadius: '14px',
+                  padding: isMobile ? '20px' : '26px 32px',
+                  display: 'flex',
+                  flexDirection: isMobile ? 'column' : 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: isMobile ? '18px' : '32px',
+                  boxSizing: 'border-box',
+                }}>
+                  <div style={{
+                    position: 'relative',
+                    width: isMobile ? '100%' : '280px',
+                    aspectRatio: '16 / 9',
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    border: '1px solid rgba(20, 20, 20, 0.1)',
+                    flexShrink: 0,
+                  }}>
+                    <Image
+                      src="/accessories_hero_v3.webp"
+                      alt="Winsor Leather Belts and Wallets"
+                      fill
+                      sizes="(max-width: 768px) 100vw, 280px"
+                      style={{ objectFit: 'cover' }}
+                    />
+                  </div>
+                  <div style={{ flex: 1, textAlign: isMobile ? 'center' : 'left' }}>
+                    <span style={{
+                      display: 'inline-block',
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      letterSpacing: '0.2em',
+                      textTransform: 'uppercase',
+                      color: '#8B6914',
+                      marginBottom: '6px',
+                    }}>
+                      WINSOR LEATHER &amp; LIFESTYLE
+                    </span>
+                    <h3 style={{
+                      fontFamily: "'Cormorant Garamond', serif",
+                      fontSize: isMobile ? '22px' : '26px',
+                      fontWeight: 500,
+                      color: '#141414',
+                      margin: '0 0 6px',
+                    }}>
+                      Belts, Wallets &amp; Refined Essentials
+                    </h3>
+                    <p style={{
+                      fontFamily: "'Jost', sans-serif",
+                      fontSize: '13px',
+                      color: 'rgba(20, 20, 20, 0.62)',
+                      margin: 0,
+                      lineHeight: 1.6,
+                      maxWidth: '520px',
+                    }}>
+                      Explore full-grain leather dress belts, compact &amp; executive long wallets, and horological care essentials built to pair with your Winsor timepiece.
+                    </p>
+                  </div>
+                  <Link
+                    href="/accessories"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '12px 24px',
+                      background: 'linear-gradient(135deg, #A6843E 0%, #8B6914 100%)',
+                      color: '#ffffff',
+                      borderRadius: '6px',
+                      textDecoration: 'none',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      letterSpacing: '0.16em',
+                      textTransform: 'uppercase',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      boxShadow: '0 8px 20px rgba(139, 105, 20, 0.22)',
+                    }}
+                  >
+                    Explore Accessories <span>→</span>
+                  </Link>
+                </div>
               ) : (
                 <div style={{
                   padding: '40px 16px',

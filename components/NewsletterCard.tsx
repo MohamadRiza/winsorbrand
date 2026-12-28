@@ -5,8 +5,16 @@ import Image from 'next/image';
 import toast from 'react-hot-toast';
 import { trackLead } from '@/lib/metaPixel';
 
+export interface NewsletterMarqueeItem {
+  label: string;
+  highlight?: boolean;
+  icon: React.ReactNode;
+}
+
 export interface NewsletterCardProps {
   imageSrc?: string;
+  imageAlt?: string;
+  imageStyle?: React.CSSProperties;
   badgeText?: string;
   tagText?: string;
   title?: string;
@@ -14,9 +22,11 @@ export interface NewsletterCardProps {
   buttonText?: string;
   footnoteText?: string;
   hideMarquee?: boolean;
+  marqueeVariant?: 'watches' | 'accessories';
+  marqueeItems?: NewsletterMarqueeItem[];
 }
 
-const MARQUEE_ITEMS = [
+const MARQUEE_ITEMS: NewsletterMarqueeItem[] = [
   {
     label: 'JAPAN MOVEMENT',
     highlight: false,
@@ -66,8 +76,61 @@ const MARQUEE_ITEMS = [
   },
 ];
 
+const ACCESSORIES_MARQUEE_ITEMS: NewsletterMarqueeItem[] = [
+  {
+    label: 'GENUINE PREMIUM LEATHER',
+    highlight: false,
+    icon: (
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: '#c99a3b' }}>
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        <path d="m9 12 2 2 4-4" />
+      </svg>
+    ),
+  },
+  {
+    label: 'FINE ARTISAN STITCHING',
+    highlight: false,
+    icon: (
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: '#c99a3b' }}>
+        <path d="M12 3l1.9 5.8h6.1l-4.95 3.6 1.9 5.8L12 14.6l-4.95 3.6 1.9-5.8L4 8.8h6.1z" />
+      </svg>
+    ),
+  },
+  {
+    label: 'BRUSHED SOLID HARDWARE',
+    highlight: false,
+    icon: (
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: '#c99a3b' }}>
+        <path d="M6 3h12l4 6-10 12L2 9z" />
+      </svg>
+    ),
+  },
+  {
+    label: 'SLIM EVERYDAY LUXURY',
+    highlight: false,
+    icon: (
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: '#c99a3b' }}>
+        <rect x="2" y="6" width="20" height="12" rx="2" />
+        <path d="M16 12h2" />
+      </svg>
+    ),
+  },
+  {
+    label: 'CRAFTED TO PAIR WITH EVERY MOMENT',
+    highlight: true,
+    icon: (
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: '#dfb15b' }}>
+        <circle cx="12" cy="8" r="7" />
+        <path d="M8.21 13.89L7 23l5-3 5 3-1.21-9.12" />
+      </svg>
+    ),
+  },
+];
+
 export default function NewsletterCard({
   imageSrc = '/collections_pg.webp',
+  imageAlt = 'Winsor Timepieces',
+  imageStyle,
   badgeText = 'WINSOR VIP INSIDER',
   tagText = 'STAY CONNECTED',
   title = 'Subscribe To Winsor Updates',
@@ -75,7 +138,10 @@ export default function NewsletterCard({
   buttonText = 'SUBSCRIBE NOW',
   footnoteText = 'Instant updates. Zero spam. Unsubscribe anytime in 1-click.',
   hideMarquee = false,
+  marqueeVariant = 'watches',
+  marqueeItems,
 }: NewsletterCardProps) {
+  const activeMarqueeItems = marqueeItems || (marqueeVariant === 'accessories' ? ACCESSORIES_MARQUEE_ITEMS : MARQUEE_ITEMS);
   const [email, setEmail] = useState('');
   const [subscribing, setSubscribing] = useState(false);
 
@@ -538,7 +604,7 @@ export default function NewsletterCard({
           <div className="flex overflow-hidden whitespace-nowrap">
             {[1, 2, 3].map((key) => (
               <div key={key} className="newsletter-marquee-track">
-                {MARQUEE_ITEMS.map((item) => (
+                {activeMarqueeItems.map((item) => (
                   <React.Fragment key={item.label}>
                     <span style={item.highlight ? { color: '#dfb15b', fontWeight: 600 } : undefined}>
                       {item.icon}
@@ -559,10 +625,11 @@ export default function NewsletterCard({
         <div className="newsletter-img-block">
           <Image
             src={imageSrc}
-            alt="Winsor Timepieces"
+            alt={imageAlt}
             fill
             sizes="(max-width: 1024px) 100vw, 48vw"
             className="object-cover"
+            style={imageStyle}
             priority
           />
           <div className="newsletter-img-overlay" />

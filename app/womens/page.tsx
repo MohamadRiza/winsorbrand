@@ -151,9 +151,11 @@ function WomensCollectionContent() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo (strictly defaults to Ladies)
+  // Filtered Products Memo (strictly defaults to Ladies watches, excludes accessories)
   const filteredProducts = useMemo(() => {
-    let result = [...products];
+    let result = products.filter(
+      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
+    );
 
     // 1. Text Search Filter
     if (searchQuery.trim()) {
