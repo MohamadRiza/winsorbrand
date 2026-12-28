@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 const STORAGE_KEY = 'winsor_home_promo_diary_v1';
-const SHOW_DELAY_MS = 1000;
+const SHOW_DELAY_MS = 4000;
 const AUTO_CLOSE_MS = 8000;
 const FADE_OUT_MS = 260;
 
@@ -38,7 +38,8 @@ export default function HomePromoPopup() {
     }, FADE_OUT_MS);
   }, [closing]);
 
-  // Show once per session on the Home Page after a brief delay (zero LCP/CLS impact)
+  // Show once per session on the Home Page 4s after initial page load completes
+  // so Hero LCP, FCP, and Speed Index finish cleanly without interference.
   useEffect(() => {
     if (pathname !== '/') return;
 
@@ -50,20 +51,62 @@ export default function HomePromoPopup() {
       // Proceed if sessionStorage is unavailable
     }
 
-    const showTimer = setTimeout(() => {
+    let cancelled = false;
+    let showTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let rafId: number | null = null;
+
+    const triggerPopup = () => {
+      if (cancelled) return;
       try {
         window.sessionStorage.setItem(STORAGE_KEY, '1');
       } catch {
         // Ignore storage errors
       }
       setMounted(true);
-      requestAnimationFrame(() => {
-        setVisible(true);
+      rafId = requestAnimationFrame(() => {
+        if (!cancelled) {
+          setVisible(true);
+        }
       });
-    }, SHOW_DELAY_MS);
+    };
+
+    const scheduleAfterLoad = () => {
+      if (cancelled) return;
+      showTimer = setTimeout(() => {
+        if (cancelled) return;
+        // Preload the 59 KB promo WebP right before showing so fade-in is instant with zero blank flash
+        const img = new window.Image();
+        let revealed = false;
+        const reveal = () => {
+          if (revealed || cancelled) return;
+          revealed = true;
+          if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+          }
+          triggerPopup();
+        };
+        img.onload = reveal;
+        img.onerror = reveal;
+        img.src = '/promo-free-diary-pen.webp';
+        // Safety fallback in case decode takes longer on slow connections
+        fallbackTimer = setTimeout(reveal, 600);
+      }, SHOW_DELAY_MS);
+    };
+
+    if (document.readyState === 'complete') {
+      scheduleAfterLoad();
+    } else {
+      window.addEventListener('load', scheduleAfterLoad, { once: true });
+    }
 
     return () => {
-      clearTimeout(showTimer);
+      cancelled = true;
+      window.removeEventListener('load', scheduleAfterLoad);
+      if (showTimer) clearTimeout(showTimer);
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [pathname]);
 
@@ -180,7 +223,7 @@ export default function HomePromoPopup() {
               width={960}
               height={639}
               decoding="async"
-              fetchPriority="high"
+              loading="eager"
               style={{
                 display: 'block',
                 width: '100%',
