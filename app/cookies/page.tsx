@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { useState, useEffect } from 'react';
 
 const GOLD = '#8B6914';
-const INK = '#1a1209';
-const CREAM = '#FAF7F0';
-const MUTED = 'rgba(26,18,9,0.65)';
+const INK = '#141414';
+const PAGE_BG = '#FFFFFF';
+const MUTED = 'rgba(20, 20, 20, 0.65)';
 const BORDER = 'rgba(184, 142, 60, 0.22)';
-const CARD_BG = '#FAF7F0';
+const CARD_BG = '#FFFFFF';
 
 export default function CookiePolicyPage() {
   const [activeSection, setActiveSection] = useState('what-are-cookies');
@@ -50,7 +50,7 @@ export default function CookiePolicyPage() {
   };
 
   return (
-    <div style={{ background: CREAM, color: INK, minHeight: '100vh', padding: '130px 24px 90px', fontFamily: "'Jost', sans-serif" }}>
+    <div style={{ background: PAGE_BG, color: INK, minHeight: '100vh', padding: '130px 24px 90px', fontFamily: "'Jost', sans-serif" }}>
       <style>{`
 
         .legal-page-container {
@@ -151,10 +151,10 @@ export default function CookiePolicyPage() {
           flex-direction: column;
           gap: 6px;
           background: ${CARD_BG};
-          border: 1.5px solid ${BORDER};
+          border: 1px solid ${BORDER};
           border-radius: 16px;
           padding: 24px 20px;
-          box-shadow: 0 8px 32px rgba(26, 18, 9, 0.03);
+          box-shadow: 0 8px 32px rgba(20, 16, 10, 0.04);
         }
 
         .sidebar-title {
@@ -251,10 +251,10 @@ export default function CookiePolicyPage() {
 
         .legal-section-card {
           background: ${CARD_BG};
-          border: 1.5px solid ${BORDER};
+          border: 1px solid ${BORDER};
           border-radius: 16px;
           padding: 36px 40px;
-          box-shadow: 0 8px 30px rgba(26, 18, 9, 0.03);
+          box-shadow: 0 8px 30px rgba(20, 16, 10, 0.04);
           transition: border-color 0.25s ease;
         }
         .legal-section-card:hover {
@@ -338,10 +338,11 @@ export default function CookiePolicyPage() {
           width: 100%;
           border-collapse: collapse;
           font-size: 13.5px;
+          background: #FFFFFF;
         }
 
         .cookie-table th {
-          background: rgba(139, 105, 20, 0.08);
+          background: #FAFAFA;
           padding: 14px 16px;
           text-align: left;
           font-weight: 600;

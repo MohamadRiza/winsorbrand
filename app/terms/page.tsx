@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { useState, useEffect } from 'react';
 
 const GOLD = '#8B6914';
-const INK = '#1a1209';
-const CREAM = '#FAF7F0';
-const MUTED = 'rgba(26,18,9,0.65)';
+const INK = '#141414';
+const PAGE_BG = '#FFFFFF';
+const MUTED = 'rgba(20, 20, 20, 0.65)';
 const BORDER = 'rgba(184, 142, 60, 0.22)';
-const CARD_BG = '#FAF7F0';
+const CARD_BG = '#FFFFFF';
 
 export default function TermsOfServicePage() {
   const [activeSection, setActiveSection] = useState('acceptance');
@@ -55,7 +55,7 @@ export default function TermsOfServicePage() {
   };
 
   return (
-    <div style={{ background: CREAM, color: INK, minHeight: '100vh', padding: '130px 24px 90px', fontFamily: "'Jost', sans-serif" }}>
+    <div style={{ background: PAGE_BG, color: INK, minHeight: '100vh', padding: '130px 24px 90px', fontFamily: "'Jost', sans-serif" }}>
       <style>{`
 
         .legal-page-container {
@@ -160,10 +160,10 @@ export default function TermsOfServicePage() {
           flex-direction: column;
           gap: 6px;
           background: ${CARD_BG};
-          border: 1.5px solid ${BORDER};
+          border: 1px solid ${BORDER};
           border-radius: 16px;
           padding: 24px 20px;
-          box-shadow: 0 8px 32px rgba(26, 18, 9, 0.03);
+          box-shadow: 0 8px 32px rgba(20, 16, 10, 0.04);
         }
 
         .sidebar-title {
@@ -261,10 +261,10 @@ export default function TermsOfServicePage() {
 
         .legal-section-card {
           background: ${CARD_BG};
-          border: 1.5px solid ${BORDER};
+          border: 1px solid ${BORDER};
           border-radius: 16px;
           padding: 36px 40px;
-          box-shadow: 0 8px 30px rgba(26, 18, 9, 0.03);
+          box-shadow: 0 8px 30px rgba(20, 16, 10, 0.04);
           transition: border-color 0.25s ease;
         }
         .legal-section-card:hover {
@@ -360,8 +360,8 @@ export default function TermsOfServicePage() {
         }
 
         .concierge-detail-item {
-          background: rgba(255, 255, 255, 0.65);
-          border: 1px solid rgba(184, 142, 60, 0.2);
+          background: #FAFAFA;
+          border: 1px solid rgba(184, 142, 60, 0.22);
           border-radius: 10px;
           padding: 16px 18px;
         }
