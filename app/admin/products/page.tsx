@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { toast } from 'react-hot-toast';
 import { IProduct, CollectionSection } from '@/types';
 import WinsorLoader from '@/components/WinsorLoader';
+import { getProductHref } from '@/lib/productUrl';
 
 interface FilterState {
   search: string;
@@ -697,7 +698,7 @@ export default function ProductsPage() {
                         {product._id && (
                           <>
                             <Link
-                              href={`/collections/${product._id}`}
+                              href={getProductHref(product)}
                               target="_blank"
                               rel="noopener noreferrer"
                               style={{

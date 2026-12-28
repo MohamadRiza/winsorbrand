@@ -2,6 +2,7 @@ import { MetadataRoute } from 'next';
 import { connectDB } from '@/lib/db';
 import Product from '@/lib/models/Product';
 import Vacancy from '@/lib/models/Vacancy';
+import { getProductHref } from '@/lib/productUrl';
 
 // Ensure sitemap is re-evaluated dynamically so new products added by admin appear immediately
 export const dynamic = 'force-dynamic';
@@ -43,9 +44,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let productRoutes: MetadataRoute.Sitemap = [];
   try {
     await connectDB();
-    const products = await Product.find({ isActive: { $ne: false } }).select('_id updatedAt').lean();
+    const products = await Product.find({ isActive: { $ne: false } }).select('_id updatedAt productType collectionSections').lean();
     productRoutes = products.map((p: any) => ({
-      url: `${baseUrl}/collections/${p._id}`,
+      url: `${baseUrl}${getProductHref(p)}`,
       lastModified: p.updatedAt ? new Date(p.updatedAt) : new Date(),
       changeFrequency: 'daily' as const,
       priority: 0.9,

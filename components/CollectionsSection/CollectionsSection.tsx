@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useCurrency } from '@/app/context/CurrencyContext';
 import { showWishlistToast } from '@/components/WinsorToaster';
+import { getProductHref } from '@/lib/productUrl';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 type SectionKey = 'sports' | 'luxury' | 'limited' | 'new' | 'accessories';
@@ -383,7 +384,7 @@ function WatchCard({
         }}
       >
         <Link
-          href={`/collections/${product._id}`}
+          href={getProductHref(product)}
           style={{ position: 'absolute', inset: 0, zIndex: 1 }}
         >
           <CardImage
@@ -554,7 +555,7 @@ function WatchCard({
       </div>
 
       {/* Bottom Content Area */}
-      <Link href={`/collections/${product._id}`} style={{ textDecoration: 'none' }}>
+      <Link href={getProductHref(product)} style={{ textDecoration: 'none' }}>
         <div className="wn-watch-body" style={{
           display: 'flex',
           flexDirection: 'column',

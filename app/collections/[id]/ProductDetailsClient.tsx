@@ -12,6 +12,7 @@ import GuestCheckoutModal from '@/components/Checkout/GuestCheckoutModal';
 import BuyNowModal from '@/components/Checkout/BuyNowModal';
 import AmbientVideoPlayer from '@/components/Video/AmbientVideoPlayer';
 import WinsorLoader from '@/components/WinsorLoader';
+import { isAccessoryProduct } from '@/lib/productUrl';
 import {
   trackViewContent,
   trackBuyNowClick,
@@ -244,6 +245,10 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
           const data = await res.json();
           if (data.success && data.data) {
             const prod: IProduct = data.data;
+            if (isAccessoryProduct(prod)) {
+              router.replace(`/accessories/${id}`);
+              return;
+            }
             setProduct(prod);
             setSelectedImage(prod.thumbnail?.url || '');
             if (prod.colorVariants && prod.colorVariants.length > 0) {
@@ -444,7 +449,7 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
         const data = await res.json();
         if (data.success && data.data) {
           const allProd: IProduct[] = data.data;
-          const filtered = allProd.filter(p => p._id !== currentProduct._id);
+          const filtered = allProd.filter(p => p._id !== currentProduct._id && !isAccessoryProduct(p));
 
           const currentGender = getProductGender(currentProduct);
           const matchingGender = filtered.filter(p => getProductGender(p) === currentGender);

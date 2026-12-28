@@ -17,6 +17,7 @@ export interface WishlistToastOptions {
   image?: string;
   productId?: string;
   price?: number;
+  href?: string;
 }
 
 interface AtelierShellProps {
@@ -305,7 +306,7 @@ export function showCartToast({ title, variant, image }: CartToastOptions) {
   );
 }
 
-export function showWishlistToast({ added, title, image, productId, price }: WishlistToastOptions) {
+export function showWishlistToast({ added, title, image, productId, price, href }: WishlistToastOptions) {
   const watchName = title || 'Curated Timepiece';
   const instanceKey = Date.now();
 
@@ -364,7 +365,7 @@ export function showWishlistToast({ added, title, image, productId, price }: Wis
         action={
           added && productId ? (
             <Link
-              href={`/collections/${productId}`}
+              href={href || `/collections/${productId}`}
               onClick={() => toast.dismiss(t.id)}
               style={{
                 padding: '7px 13px',

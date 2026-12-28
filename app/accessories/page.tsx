@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, Suspense } from 'react';
+import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCurrency } from '@/app/context/CurrencyContext';
@@ -11,13 +11,15 @@ import ProductCard from '@/components/ProductCard';
 import ProductCardSkeletonGrid from '@/components/ProductCardSkeletonGrid';
 import WinsorLoader from '@/components/WinsorLoader';
 import { showWishlistToast } from '@/components/WinsorToaster';
+import { getProductHref } from '@/lib/productUrl';
 
 type AccessoryTypeFilter = 'all' | 'belts' | 'wallets' | 'straps' | 'essentials';
 type AccessoryAudienceFilter = 'all' | 'him' | 'her' | 'unisex';
 
-// Sample hero video used until the dedicated Winsor Accessories video is ready — swap this single path later
-const ACCESSORIES_HERO_VIDEO_URL = '/winsor_video.webm';
-const ACCESSORIES_HERO_POSTER_URL = '/accessories_hero_v3.webp';
+// Optimized Winsor Accessories hero film (H.264 faststart primary 1.36 MB + VP9 WebM fallback 1.59 MB + 56 KB first-frame poster)
+const ACCESSORIES_HERO_VIDEO_MP4 = '/winsor_accessories_vid.mp4';
+const ACCESSORIES_HERO_VIDEO_WEBM = '/winsor_accessories_vid.webm';
+const ACCESSORIES_HERO_POSTER_URL = '/accessories_hero_poster.webp';
 
 const ACCESSORY_KEYWORDS = [
   'belt',
@@ -162,6 +164,57 @@ function AccessoriesCollectionContent() {
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [isMuted, setIsMuted] = useState(true);
   const [isFilmModalOpen, setIsFilmModalOpen] = useState(false);
+  const heroSectionRef = useRef<HTMLElement | null>(null);
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+  const isHeroVisibleRef = useRef(true);
+
+  useEffect(() => {
+    const video = heroVideoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+  }, [isMuted]);
+
+  // Pause hero video when off-screen or when Watch Film modal is open (saves mobile GPU/battery & avoids double decode)
+  useEffect(() => {
+    const video = heroVideoRef.current;
+    if (!video) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion || isFilmModalOpen || !isHeroVisibleRef.current) {
+      video.pause();
+    } else {
+      video.play().catch(() => {});
+    }
+  }, [isFilmModalOpen]);
+
+  useEffect(() => {
+    const section = heroSectionRef.current;
+    const video = heroVideoRef.current;
+    if (!section || !video || typeof IntersectionObserver === 'undefined') return;
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      video.pause();
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const isVisible = entries[0]?.isIntersecting ?? true;
+        isHeroVisibleRef.current = isVisible;
+        if (!isVisible) {
+          video.pause();
+        } else if (!isFilmModalOpen) {
+          video.play().catch(() => {});
+        }
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [isFilmModalOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -239,10 +292,10 @@ function AccessoriesCollectionContent() {
     let updated: string[];
     if (isFav) {
       updated = wishlist.filter((id) => id !== productId);
-      showWishlistToast({ added: false, title: prod?.title, image: prod?.thumbnail?.url, productId });
+      showWishlistToast({ added: false, title: prod?.title, image: prod?.thumbnail?.url, productId, href: prod ? getProductHref(prod) : `/accessories/${productId}` });
     } else {
       updated = [...wishlist, productId];
-      showWishlistToast({ added: true, title: prod?.title, image: prod?.thumbnail?.url, productId, price: prod?.price });
+      showWishlistToast({ added: true, title: prod?.title, image: prod?.thumbnail?.url, productId, price: prod?.price, href: prod ? getProductHref(prod) : `/accessories/${productId}` });
     }
     setWishlist(updated);
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
@@ -440,7 +493,7 @@ function AccessoriesCollectionContent() {
           width: 100%;
           height: 100%;
           object-fit: cover;
-          object-position: center center;
+          object-position: 54% center;
         }
         .acc-hero-video-scrim {
           position: absolute;
@@ -948,7 +1001,7 @@ function AccessoriesCollectionContent() {
       `}</style>
 
       {/* ── HERO VIDEO BANNER (MATCHES /collections) ── */}
-      <section className="acc-hero-section">
+      <section ref={heroSectionRef} className="acc-hero-section">
         {/* Left Editorial Content */}
         <div className="acc-hero-content">
           <span className="acc-hero-tag">WINSOR LIFESTYLE &amp; LEATHER GOODS</span>
@@ -978,18 +1031,22 @@ function AccessoriesCollectionContent() {
           </div>
         </div>
 
-        {/* Right Full-Bleed Cinematic Video Stage (Sample Video — swap ACCESSORIES_HERO_VIDEO_URL when ready) */}
+        {/* Right Full-Bleed Cinematic Accessories Video Stage */}
         <div className="acc-hero-video-container">
           <div className="acc-hero-video-scrim" />
           <video
-            src={ACCESSORIES_HERO_VIDEO_URL}
+            ref={heroVideoRef}
             poster={ACCESSORIES_HERO_POSTER_URL}
             autoPlay
             loop
             playsInline
             muted={isMuted}
+            preload="metadata"
+            disablePictureInPicture
             className="acc-hero-video-el"
           >
+            <source src={ACCESSORIES_HERO_VIDEO_MP4} type="video/mp4" />
+            <source src={ACCESSORIES_HERO_VIDEO_WEBM} type="video/webm" />
             <track kind="captions" label="English" />
           </video>
         </div>
@@ -1080,13 +1137,15 @@ function AccessoriesCollectionContent() {
               </div>
               <div style={{ position: 'relative', aspectRatio: '16 / 9', backgroundColor: '#000' }}>
                 <video
-                  src={ACCESSORIES_HERO_VIDEO_URL}
                   poster={ACCESSORIES_HERO_POSTER_URL}
                   controls
                   autoPlay
                   playsInline
+                  preload="auto"
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 >
+                  <source src={ACCESSORIES_HERO_VIDEO_MP4} type="video/mp4" />
+                  <source src={ACCESSORIES_HERO_VIDEO_WEBM} type="video/webm" />
                   <track kind="captions" label="English" />
                 </video>
               </div>

@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { showWishlistToast } from '@/components/WinsorToaster';
 import WinsorLoader from '@/components/WinsorLoader';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
+import { getProductHref } from '@/lib/productUrl';
 import {
   sanitizePhoneInput,
   sanitizePostalCodeInput,
@@ -2494,7 +2495,7 @@ export default function ProfilePage() {
                           <div style={{ fontSize: '14px', fontWeight: 600, color: '#141414', marginTop: '6px' }}>LKR {p.price?.toLocaleString()}</div>
                         </div>
                         <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                          <Link href={`/collections/${p._id}`} style={{ flex: 1, textAlign: 'center', background: '#8C6D3B', color: '#ffffff', fontSize: '11px', padding: '8px 0', borderRadius: '6px', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600, textDecoration: 'none', boxShadow: '0 2px 8px rgba(140, 109, 59, 0.2)' }}>
+                          <Link href={getProductHref(p)} style={{ flex: 1, textAlign: 'center', background: '#8C6D3B', color: '#ffffff', fontSize: '11px', padding: '8px 0', borderRadius: '6px', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600, textDecoration: 'none', boxShadow: '0 2px 8px rgba(140, 109, 59, 0.2)' }}>
                             View Details
                           </Link>
                           <button

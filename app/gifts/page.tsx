@@ -11,6 +11,7 @@ import { showWishlistToast } from '@/components/WinsorToaster';
 import HorologyWaveBackdrop from '@/components/Footer/HorologyWaveBackdrop';
 import ProductCardSkeletonGrid from '@/components/ProductCardSkeletonGrid';
 import GiftsHeroTypewriter from './GiftsHeroTypewriter';
+import { getProductHref } from '@/lib/productUrl';
 
 type WatchTypeFilter = 'all' | 'mens' | 'womens' | 'new' | 'limited';
 
@@ -1426,7 +1427,7 @@ export default function GiftsPage() {
                   return (
                     <div key={product._id} className="watch-card-container">
                       {/* Image block inside a click Link */}
-                      <Link href={`/collections/${product._id}`} className="watch-img-container">
+                      <Link href={getProductHref(product)} className="watch-img-container">
                         {isSoldOut ? (
                           <span className="watch-card-badge">Sold Out</span>
                         ) : product.stickerEnabled && product.stickerText ? (
@@ -1453,7 +1454,7 @@ export default function GiftsPage() {
 
                       {/* Info & CTA details */}
                       <div className="watch-card-info">
-                        <Link href={`/collections/${product._id}`} className="watch-card-title-link">
+                        <Link href={getProductHref(product)} className="watch-card-title-link">
                           <h3 className="watch-card-title">{product.title}</h3>
                           <p className="watch-card-specs">
                             {product.specifications?.Material || 'Stainless Steel'} - {product.specifications?.['Case Size'] || '40mm'}

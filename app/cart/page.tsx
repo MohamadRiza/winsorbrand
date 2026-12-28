@@ -10,6 +10,7 @@ import toast from 'react-hot-toast';
 import GuestCheckoutModal from '@/components/Checkout/GuestCheckoutModal';
 import WinsorLoader from '@/components/WinsorLoader';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
+import { getProductHref } from '@/lib/productUrl';
 import { submitKokoCheckoutForm } from '@/lib/kokoClient';
 import {
   trackInitiateCheckout,
@@ -2795,11 +2796,11 @@ export default function CartPage() {
                             <div className="cart-item-info">
                               <h3 className="item-title">
                                 {item.product ? (
-                                  <Link href={`/collections/${item.productId}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                                  <Link href={getProductHref(item.product)} style={{ color: 'inherit', textDecoration: 'none' }}>
                                     {item.product.title}
                                   </Link>
                                 ) : (
-                                  'Timepiece details unavailable'
+                                  'Product details unavailable'
                                 )}
                               </h3>
 

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { IProduct } from '@/types';
+import { getProductHref } from '@/lib/productUrl';
 
 interface ProductCardProps {
   product: IProduct;
@@ -62,6 +63,7 @@ export default function ProductCard({
   }
 
   const isAccessory = Boolean(product.productType === 'accessory' || product.collectionSections?.includes('accessories'));
+  const productHref = getProductHref(product);
   const material = product.specifications?.Material || (isAccessory ? 'Genuine Leather' : 'Stainless Steel');
   const secondSpec = isAccessory
     ? (product.specifications?.Size || product.specifications?.Dimensions || product.specifications?.Finish || 'Winsor Accessories')
@@ -70,7 +72,7 @@ export default function ProductCard({
   return (
     <div className="watch-card-container">
       {/* Image block inside a click Link */}
-      <Link href={`/collections/${product._id}`} className="watch-img-container">
+      <Link href={productHref} className="watch-img-container">
         {badgeText && <span className="watch-card-badge">{badgeText}</span>}
 
         <Image
@@ -85,7 +87,7 @@ export default function ProductCard({
 
       {/* Info & CTA details */}
       <div className="watch-card-info">
-        <Link href={`/collections/${product._id}`} className="watch-card-title-link">
+        <Link href={productHref} className="watch-card-title-link">
           <h3 className="watch-card-title">{product.title}</h3>
           <p className="watch-card-specs">
             {material} - {secondSpec}

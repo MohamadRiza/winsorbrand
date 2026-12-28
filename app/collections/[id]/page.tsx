@@ -1,9 +1,11 @@
 import ProductDetailsClient from './ProductDetailsClient';
 import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Product from '@/lib/models/Product';
 import Review from '@/lib/models/Review';
+import { isAccessoryProduct } from '@/lib/productUrl';
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://winsorbrand.com';
 
@@ -53,7 +55,7 @@ export async function generateMetadata({
       };
     }
 
-    const isAccessory = product.productType === 'accessory' || (Array.isArray(product.collectionSections) && product.collectionSections.includes('accessories'));
+    const isAccessory = isAccessoryProduct(product);
     const cleanTitle = formatCleanTitle(product.title);
     const title = isAccessory
       ? `${cleanTitle} (Ref. ${product.modelNo}) — Winsor Luxury Accessory`
@@ -64,7 +66,7 @@ export async function generateMetadata({
         ? `Discover the ${cleanTitle} (Model #${product.modelNo}) from Winsor Accessories. Curated leather goods & lifestyle essentials crafted to pair effortlessly with every Winsor timepiece.`
         : `Discover the ${cleanTitle} (Model #${product.modelNo}) by Winsor. Precision Japan movement timepiece crafted across Dubai, India, and Sri Lanka with 1-year international warranty & nationwide fixed MRP.`;
 
-    const canonicalUrl = `${baseUrl}/collections/${id}`;
+    const canonicalUrl = isAccessory ? `${baseUrl}/accessories/${id}` : `${baseUrl}/collections/${id}`;
 
     // Collect all high-resolution product images
     const imageSet = new Set<string>();
@@ -155,6 +157,7 @@ export default async function ProductPage({
   const { id } = await params;
   let productJsonLd: any = null;
   let breadcrumbJsonLd: any = null;
+  let redirectToAccessory = false;
 
   if (id && mongoose.isValidObjectId(id)) {
     try {
@@ -162,7 +165,10 @@ export default async function ProductPage({
       const product: any = await Product.findById(id).lean();
 
       if (product && product.isActive !== false) {
-        const isAccessory = product.productType === 'accessory' || (Array.isArray(product.collectionSections) && product.collectionSections.includes('accessories'));
+        if (isAccessoryProduct(product)) {
+          redirectToAccessory = true;
+        }
+        const isAccessory = isAccessoryProduct(product);
         const cleanTitle = formatCleanTitle(product.title);
         const canonicalUrl = `${baseUrl}/collections/${id}`;
 
@@ -337,6 +343,10 @@ export default async function ProductPage({
     } catch (e) {
       // Ignore structured data error on fallback
     }
+  }
+
+  if (redirectToAccessory) {
+    redirect(`/accessories/${id}`);
   }
 
   return (

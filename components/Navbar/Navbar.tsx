@@ -9,6 +9,7 @@ import { SignInButton, UserButton, useUser } from '@clerk/nextjs';
 import { useCart } from '@/app/context/CartContext';
 import CountryFlag from '@/components/CountryFlag';
 import { trackSearch } from '@/lib/metaPixel';
+import { getProductHref } from '@/lib/productUrl';
 
 const TOP_LEFT_LINKS = [
   { label: 'Collections', href: '/collections' },
@@ -243,6 +244,7 @@ export default function Navbar() {
       pathname === '/profile' ||
       pathname === '/cart' ||
       pathname.startsWith('/collections/') || // Product details page (e.g. /collections/6a746d1914856a7e53bacea1)
+      pathname.startsWith('/accessories/') || // Accessory details page (e.g. /accessories/6a746d1914856a7e53bacea1)
       pathname.startsWith('/careers/') || // Career details view page (e.g. /careers/6a61bd9e0bdd7fdbb54220a5)
       pathname === '/warranty' ||
       pathname === '/faq' ||
@@ -297,6 +299,7 @@ export default function Navbar() {
       pathname === '/profile' ||
       pathname === '/cart' ||
       pathname.startsWith('/collections/') ||
+      pathname.startsWith('/accessories/') ||
       pathname.startsWith('/careers/') ||
       pathname === '/warranty' ||
       pathname === '/faq' ||
@@ -717,7 +720,7 @@ export default function Navbar() {
                           {filteredProducts.map(p => (
                             <Link
                               key={p._id}
-                              href={`/collections/${p._id}`}
+                              href={getProductHref(p)}
                               onClick={() => {
                                 setSearchOpen(false);
                                 setSearchQuery('');
@@ -853,7 +856,7 @@ export default function Navbar() {
         <div className="wn-desk-only">
           <div style={{ maxWidth: '1400px', margin: '0 auto', padding: '0 40px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '42px' }}>
             {COLLECTIONS.map(col => {
-              const isActive = pathname === col.href;
+              const isActive = pathname === col.href || (col.key === 'accessories' && pathname.startsWith('/accessories/'));
               return (
                 <Link
                   key={col.key}
