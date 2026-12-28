@@ -73,33 +73,20 @@ function isStaleClerkSession(token?: string): boolean {
   if (!token) return false;
   try {
     const parts = token.split('.');
-    if (parts.length < 2) return false;
-    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
-    const pk = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || '';
-    const isLiveKey = pk.startsWith('pk_live_');
+    if (parts.length !== 3) return true;
 
-    // Only treat the dev instance key id as stale when running against a live production Clerk key.
-    // Note: in development (pk_test_...), apt-walrus-40.clerk.accounts.dev legitimately signs tokens with 'ins_2voZuNySdIp39pQgtQeQLkSXNb5'.
-    if (isLiveKey || (!pk && process.env.NODE_ENV === 'production')) {
-      if (header.kid === 'ins_2voZuNySdIp39pQgtQeQLkSXNb5') {
-        return true;
-      }
-      if (header.kid && header.kid !== 'ins_3Hlk2s3HqcNnByzqXuX1cTj4pNf') {
-        return true;
-      }
-    } else if (pk.startsWith('pk_test_') && header.kid === 'ins_3Hlk2s3HqcNnByzqXuX1cTj4pNf') {
-      return true;
-    }
+    // Validate JWT header & payload JSON structure.
+    JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
 
-    // Also guard against tokens issued by any mismatched Clerk frontend API host.
+    // Guard against cookies minted by a different Clerk environment (e.g. dev vs live)
+    // by comparing the token's `iss` host against NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY.
+    // Never hardcode `header.kid`: Clerk uses per-instance key IDs and rotates JWKs.
     const expectedHost = getExpectedClerkIssuerHost();
-    if (expectedHost && parts[1]) {
-      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-      if (typeof payload?.iss === 'string' && payload.iss) {
-        const issHost = new URL(payload.iss).hostname;
-        if (issHost && issHost !== expectedHost) {
-          return true;
-        }
+    if (expectedHost && typeof payload?.iss === 'string' && payload.iss) {
+      const issHost = new URL(payload.iss).hostname.toLowerCase();
+      if (issHost && issHost !== expectedHost.toLowerCase()) {
+        return true;
       }
     }
   } catch {

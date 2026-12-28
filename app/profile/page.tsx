@@ -7,6 +7,12 @@ import toast from 'react-hot-toast';
 import { showWishlistToast } from '@/components/WinsorToaster';
 import WinsorLoader from '@/components/WinsorLoader';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
+import {
+  sanitizePhoneInput,
+  sanitizePostalCodeInput,
+  validateMobileNumber,
+  isValidPostalCode,
+} from '@/lib/contactInput';
 
 const COUNTRIES = [
   { code: 'LK', name: 'Sri Lanka' },
@@ -282,15 +288,20 @@ export default function ProfilePage() {
         }
 
         if (data.success && data.data) {
+          const loadedDial = data.data.mobileCode || '+94';
           const rawMobile = data.data.mobile || '';
-          const cleanMobile = rawMobile.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
+          const { mobile: cleanMobile } = sanitizePhoneInput(
+            rawMobile,
+            loadedDial,
+            DIAL_CODES.map(dc => dc.code)
+          );
           setFormData({
-            mobileCode: data.data.mobileCode || '+94',
+            mobileCode: loadedDial,
             mobile: cleanMobile,
             country: data.data.country || 'LK',
             address: data.data.address || '',
             city: data.data.city || '',
-            postalCode: (data.data.postalCode || '').replace(/\D/g, '').slice(0, 10),
+            postalCode: sanitizePostalCodeInput(data.data.postalCode || '', 15),
           });
         }
       } catch (err) {
@@ -368,15 +379,21 @@ export default function ProfilePage() {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     if (name === 'mobile') {
-      // Mobile Number: numbers only, skip leading '0' (start from 2nd digit), maximum 9 digits
-      const digitsOnly = value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
-      setFormData(prev => ({ ...prev, mobile: digitsOnly }));
+      const { mobile: cleaned, detectedDialCode } = sanitizePhoneInput(
+        value,
+        formData.mobileCode,
+        DIAL_CODES.map(dc => dc.code)
+      );
+      setFormData(prev => ({
+        ...prev,
+        mobile: cleaned,
+        ...(detectedDialCode ? { mobileCode: detectedDialCode } : {}),
+      }));
       return;
     }
     if (name === 'postalCode') {
-      // Postal Code: numbers only, maximum 10 digits
-      const digitsOnly = value.replace(/\D/g, '').slice(0, 10);
-      setFormData(prev => ({ ...prev, postalCode: digitsOnly }));
+      const cleaned = sanitizePostalCodeInput(value, 15);
+      setFormData(prev => ({ ...prev, postalCode: cleaned }));
       return;
     }
     if (name === 'address') {
@@ -407,14 +424,31 @@ export default function ProfilePage() {
         await user.update({ firstName, lastName });
       }
 
-      // 2. Update Mongo Details
-      const cleanMobile = formData.mobile.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
+      // 2. Validate & update Mongo Details
+      const { mobile: cleanMobile } = sanitizePhoneInput(
+        formData.mobile,
+        formData.mobileCode,
+        DIAL_CODES.map(dc => dc.code)
+      );
+      const mobileErr = validateMobileNumber(cleanMobile, formData.mobileCode);
+      if (mobileErr) {
+        toast.error(mobileErr);
+        setSaving(false);
+        return;
+      }
+      const cleanPostal = sanitizePostalCodeInput(formData.postalCode, 15).trim();
+      if (!isValidPostalCode(cleanPostal)) {
+        toast.error('Please enter a valid postal code (2–15 characters).');
+        setSaving(false);
+        return;
+      }
       const payload = {
         clerkId: user.id,
         email: user.primaryEmailAddress?.emailAddress,
         profileImage: user.imageUrl,
         ...formData,
         mobile: cleanMobile,
+        postalCode: cleanPostal,
       };
 
       const res = await fetch('/api/customer/profile', {
@@ -1922,14 +1956,9 @@ export default function ProfilePage() {
                               name="mobile"
                               value={formData.mobile}
                               onChange={handleInputChange}
-                              onKeyDown={(e) => {
-                                if (e.key === '0' && (formData.mobile.length === 0 || (e.currentTarget.selectionStart === 0 && (e.currentTarget.selectionEnd === 0 || e.currentTarget.selectionEnd === formData.mobile.length)))) {
-                                  e.preventDefault();
-                                }
-                              }}
-                              maxLength={9}
-                              inputMode="numeric"
-                              pattern="[0-9]{1,9}"
+                              maxLength={24}
+                              inputMode="tel"
+                              autoComplete="tel-national"
                               placeholder="771234567"
                               className="profile-form-input"
                               style={{ paddingLeft: '14px', height: '46px' }}
@@ -2027,9 +2056,8 @@ export default function ProfilePage() {
                             name="postalCode"
                             value={formData.postalCode}
                             onChange={handleInputChange}
-                            maxLength={10}
-                            inputMode="numeric"
-                            pattern="[0-9]{1,10}"
+                            maxLength={15}
+                            autoComplete="postal-code"
                             placeholder="e.g. 00100"
                             className="profile-form-input"
                             required

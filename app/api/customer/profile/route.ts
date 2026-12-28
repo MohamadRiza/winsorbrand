@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuth, currentUser } from '@clerk/nextjs/server';
 import { connectDB } from '@/lib/db';
 import Customer from '@/lib/models/Customer';
+import { sanitizePhoneInput, sanitizePostalCodeInput } from '@/lib/contactInput';
 
 export async function GET(req: NextRequest) {
   try {
@@ -91,8 +92,13 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
-    const sanitizedMobile = mobile !== undefined ? String(mobile).replace(/\D/g, '').replace(/^0+/, '').slice(0, 9) : undefined;
-    const sanitizedPostalCode = postalCode !== undefined ? String(postalCode).replace(/\D/g, '').slice(0, 15) : undefined;
+    const resolvedDialCode = mobileCode || '+94';
+    const sanitizedMobile = mobile !== undefined
+      ? sanitizePhoneInput(String(mobile), resolvedDialCode).mobile
+      : undefined;
+    const sanitizedPostalCode = postalCode !== undefined
+      ? sanitizePostalCodeInput(String(postalCode), 15).trim()
+      : undefined;
 
     // Prevent duplicate key error (E11000) by finding existing customer by clerkId OR email
     let customer = await Customer.findOne({

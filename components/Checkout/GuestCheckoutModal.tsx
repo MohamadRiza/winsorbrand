@@ -24,6 +24,12 @@ import {
   CheckoutLeadPayload,
   CheckoutLeadStageClient,
 } from '@/lib/checkoutLeadClient';
+import {
+  sanitizePhoneInput,
+  validateMobileNumber,
+  sanitizePostalCodeInput,
+  isValidPostalCode,
+} from '@/lib/contactInput';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 export interface GuestCheckoutItem {
@@ -316,10 +322,11 @@ export default function GuestCheckoutModal({
     const errs: Record<string, string> = {};
     if (!form.name.trim() || form.name.trim().length < 2) errs.name = 'Full name is required (min 2 characters)';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errs.email = 'Valid email is required';
-    if (!form.mobile.trim() || form.mobile.length < 6 || form.mobile.length > 9) errs.mobile = 'Valid mobile number required (max 9 digits)';
+    const mobileErr = validateMobileNumber(form.mobile, form.mobileCode);
+    if (mobileErr) errs.mobile = mobileErr;
     if (!form.address.trim()) errs.address = 'Delivery address is required';
     if (!form.city.trim()) errs.city = 'City is required';
-    if (!form.postalCode.trim() || !/^\d{1,15}$/.test(form.postalCode.trim())) errs.postalCode = 'Valid postal code is required (numbers only, max 15 digits)';
+    if (!isValidPostalCode(form.postalCode)) errs.postalCode = 'Valid postal code is required (2–15 characters)';
     setFormErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -538,7 +545,7 @@ export default function GuestCheckoutModal({
         });
         const receiptRes = await fetch('/api/payment/bank-receipt', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderRef: ref, fileBase64, fileName: bankReceipt!.name, mimeType: bankReceipt!.type, isGuest: true, guestEmail }),
+          body: JSON.stringify({ orderRef: ref, fileBase64, fileName: bankReceipt!.name, mimeType: bankReceipt!.type, isGuest: true, guestEmail: resolvedEmail }),
         });
         setBankReceiptUploading(false);
         const receiptData = await receiptRes.json();
@@ -972,10 +979,40 @@ export default function GuestCheckoutModal({
                   )}
                 </div>
 
-                {/* Sign In option */}
+                {/* Primary fast checkout: Continue as Guest */}
+                <button
+                  className="gcm-btn-primary"
+                  onClick={() => {
+                    trackCheckoutAuthChoice({
+                      choice: 'continue_as_guest',
+                      items: items.map(i => ({
+                        id: i.productId,
+                        name: i.productTitle,
+                        price: i.price,
+                        quantity: i.quantity,
+                        variant: i.colorVariant,
+                        modelNo: i.productModelNo,
+                      })),
+                      value: finalTotal,
+                      checkoutSource,
+                    });
+                    setStep('form');
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <circle cx="12" cy="8" r="4" /><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
+                    </svg>
+                    Continue as Guest
+                  </span>
+                </button>
+
+                <div className="gcm-divider">or</div>
+
+                {/* Returning / Member Sign In option */}
                 <SignInButton mode="modal">
                   <button
-                    className="gcm-btn-primary"
+                    className="gcm-btn-outline"
                     onClick={() => {
                       trackCheckoutAuthChoice({
                         choice: 'sign_in_register',
@@ -1001,36 +1038,6 @@ export default function GuestCheckoutModal({
                     </span>
                   </button>
                 </SignInButton>
-
-                <div className="gcm-divider">or</div>
-
-                {/* Guest option */}
-                <button
-                  className="gcm-btn-outline"
-                  onClick={() => {
-                    trackCheckoutAuthChoice({
-                      choice: 'continue_as_guest',
-                      items: items.map(i => ({
-                        id: i.productId,
-                        name: i.productTitle,
-                        price: i.price,
-                        quantity: i.quantity,
-                        variant: i.colorVariant,
-                        modelNo: i.productModelNo,
-                      })),
-                      value: finalTotal,
-                      checkoutSource,
-                    });
-                    setStep('form');
-                  }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <circle cx="12" cy="8" r="4" /><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" />
-                    </svg>
-                    Continue as Guest
-                  </span>
-                </button>
 
                 <p style={{ fontSize: '11px', color: '#777777', textAlign: 'center', marginTop: 14, lineHeight: 1.5 }}>
                   Guest purchases are fully insured and tracked via your private order reference.
@@ -1095,17 +1102,20 @@ export default function GuestCheckoutModal({
                       className={`gcm-input${formErrors.mobile ? ' error' : ''}`}
                       style={{ flex: 1 }}
                       value={form.mobile}
-                      maxLength={9}
-                      inputMode="numeric"
-                      pattern="[0-9]{1,9}"
-                      onKeyDown={(e) => {
-                        if (e.key === '0' && (form.mobile.length === 0 || (e.currentTarget.selectionStart === 0 && (e.currentTarget.selectionEnd === 0 || e.currentTarget.selectionEnd === form.mobile.length)))) {
-                          e.preventDefault();
-                        }
-                      }}
+                      maxLength={24}
+                      inputMode="tel"
+                      autoComplete="tel-national"
                       onChange={e => {
-                        const digitsOnly = e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9);
-                        setForm(p => ({ ...p, mobile: digitsOnly }));
+                        const { mobile: cleaned, detectedDialCode } = sanitizePhoneInput(
+                          e.target.value,
+                          form.mobileCode,
+                          COUNTRIES.map(c => c.dial)
+                        );
+                        setForm(p => ({
+                          ...p,
+                          mobile: cleaned,
+                          ...(detectedDialCode ? { mobileCode: detectedDialCode } : {}),
+                        }));
                         if (formErrors.mobile) setFormErrors(p => ({ ...p, mobile: '' }));
                       }}
                       placeholder="712345678"
@@ -1161,11 +1171,10 @@ export default function GuestCheckoutModal({
                         className={`gcm-input${formErrors.postalCode ? ' error' : ''}`}
                         value={form.postalCode}
                         maxLength={15}
-                        inputMode="numeric"
-                        pattern="[0-9]{1,15}"
+                        autoComplete="postal-code"
                         onChange={e => {
-                          const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
-                          setForm(p => ({ ...p, postalCode: digitsOnly }));
+                          const cleaned = sanitizePostalCodeInput(e.target.value, 15);
+                          setForm(p => ({ ...p, postalCode: cleaned }));
                           if (formErrors.postalCode) setFormErrors(p => ({ ...p, postalCode: '' }));
                         }}
                         placeholder="00100"
