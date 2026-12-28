@@ -56,26 +56,34 @@ const OCCASION_BACKGROUNDS: Record<string, string> = {
 const CRAFTSMANSHIP_PILLARS = [
   {
     num: '01',
+    shortLabel: 'Sapphire Glass',
     title: 'Sapphire Glass',
     badge: 'SCRATCH RESISTANT',
+    desc: 'Scratch-resistant crystal clarity for everyday wear.',
     image: '/craftsmanship/sapphire_crystal1.webp',
   },
   {
     num: '02',
+    shortLabel: 'Automatic & Quartz',
     title: 'Automatic & Quartz',
     badge: 'PRECISION CALIBRE',
+    desc: 'Japanese movements tuned for lasting accuracy.',
     image: '/craftsmanship/precision_movement.webp',
   },
   {
     num: '03',
+    shortLabel: 'Water Resistant',
     title: 'Water Resistant',
     badge: 'DAILY RESISTANCE',
+    desc: 'Sealed case protection for confident daily wear.',
     image: '/craftsmanship/water_resistant1.webp',
   },
   {
     num: '04',
+    shortLabel: 'Premium Quality',
     title: 'Premium Quality',
-    badge: 'STAINLESS STEEL',
+    badge: 'LUXURY FINISH',
+    desc: 'Hand-finished cases built to enduring standards.',
     image: '/craftsmanship/premium_craft.webp',
   },
 ];
@@ -771,9 +779,92 @@ export default function GiftSection() {
   const [loadingCats, setLoadingCats] = useState(true);
   const [loadingProds, setLoadingProds] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [activePillar, setActivePillar] = useState(0);
   const [isNearViewport, setIsNearViewport] = useState(false);
   const [isInView, setIsInView] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
+  const craftTrackRef = useRef<HTMLDivElement>(null);
+  const craftScrollRafRef = useRef<number | null>(null);
+  const programmaticScrollRef = useRef<{ targetIdx: number; targetLeft: number } | null>(null);
+  const programmaticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearProgrammaticLock = useCallback(() => {
+    programmaticScrollRef.current = null;
+    if (programmaticTimerRef.current) {
+      clearTimeout(programmaticTimerRef.current);
+      programmaticTimerRef.current = null;
+    }
+  }, []);
+
+  const handleCraftScroll = useCallback(() => {
+    if (craftScrollRafRef.current !== null) return;
+    craftScrollRafRef.current = requestAnimationFrame(() => {
+      craftScrollRafRef.current = null;
+      const el = craftTrackRef.current;
+      if (!el) return;
+
+      // Ignore intermediate scroll positions while gliding from a pill/arrow click
+      // so intermediate buttons (e.g. 02/03 when jumping 01 -> 04) NEVER flicker.
+      const lock = programmaticScrollRef.current;
+      if (lock) {
+        if (Math.abs(el.scrollLeft - lock.targetLeft) <= 4) {
+          clearProgrammaticLock();
+        } else {
+          if (programmaticTimerRef.current) clearTimeout(programmaticTimerRef.current);
+          programmaticTimerRef.current = setTimeout(clearProgrammaticLock, 140);
+        }
+        return;
+      }
+
+      const cards = el.querySelectorAll<HTMLElement>('.craft-card');
+      if (!cards.length) return;
+      const center = el.scrollLeft + el.clientWidth / 2;
+      let closestIdx = 0;
+      let minDist = Infinity;
+      cards.forEach((card, idx) => {
+        const cardCenter = card.offsetLeft + card.clientWidth / 2;
+        const dist = Math.abs(cardCenter - center);
+        if (dist < minDist) {
+          minDist = dist;
+          closestIdx = idx;
+        }
+      });
+      setActivePillar((prev) => (prev === closestIdx ? prev : closestIdx));
+    });
+  }, [clearProgrammaticLock]);
+
+  const scrollToPillar = useCallback((idx: number) => {
+    const el = craftTrackRef.current;
+    setActivePillar(idx);
+    if (!el) return;
+    const cards = el.querySelectorAll<HTMLElement>('.craft-card');
+    const targetCard = cards[idx];
+    if (!targetCard) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const targetLeft = Math.min(
+      maxScroll,
+      Math.max(0, targetCard.offsetLeft - (el.clientWidth - targetCard.clientWidth) / 2)
+    );
+    if (Math.abs(el.scrollLeft - targetLeft) <= 2) {
+      clearProgrammaticLock();
+      return;
+    }
+    programmaticScrollRef.current = { targetIdx: idx, targetLeft };
+    if (programmaticTimerRef.current) clearTimeout(programmaticTimerRef.current);
+    programmaticTimerRef.current = setTimeout(clearProgrammaticLock, 700);
+    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  }, [clearProgrammaticLock]);
+
+  useEffect(() => {
+    return () => {
+      if (craftScrollRafRef.current !== null) {
+        cancelAnimationFrame(craftScrollRafRef.current);
+      }
+      if (programmaticTimerRef.current) {
+        clearTimeout(programmaticTimerRef.current);
+      }
+    };
+  }, []);
 
   // Defer GiftSection API calls & particles until visitor scrolls toward it
   useEffect(() => {
@@ -1044,6 +1135,20 @@ export default function GiftSection() {
           transform: translateX(3px);
         }
 
+        /* ── RIGHT COLUMN WRAPPER & MOBILE CRAFT CHROME ── */
+        .craft-showcase-wrap {
+          display: flex;
+          flex-direction: column;
+          height: 100%;
+          min-width: 0;
+        }
+
+        .craft-mobile-head,
+        .craft-mobile-controls,
+        .craft-card-desc {
+          display: none;
+        }
+
         /* ── RIGHT COLUMN: 4 CRAFTSMANSHIP PILLARS ── */
         .celebrate-right-col {
           display: grid;
@@ -1221,16 +1326,266 @@ export default function GiftSection() {
         }
 
         @media (max-width: 640px) {
-          .celebrate-right-col {
-            grid-template-columns: 1fr;
-            gap: 12px;
-          }
-          .craft-card {
-            min-height: 195px;
-            padding: 16px;
-          }
           .celebrate-left-col {
             min-height: 480px;
+          }
+
+          /* Mobile-only luxury editorial header above craftsmanship carousel */
+          .craft-showcase-wrap {
+            margin-top: 10px;
+          }
+
+          .craft-mobile-head {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 6px 2px 14px;
+          }
+
+          .craft-mobile-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-family: 'Jost', sans-serif;
+            font-size: 9.5px;
+            font-weight: 600;
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
+            color: #8B6914;
+            margin: 0 0 4px 0;
+          }
+
+          .craft-mobile-eyebrow::before {
+            content: '';
+            display: inline-block;
+            width: 16px;
+            height: 1.5px;
+            background: #9C7A3C;
+            border-radius: 2px;
+          }
+
+          .craft-mobile-heading {
+            font-family: 'Cormorant Garamond', serif;
+            font-size: 25px;
+            font-weight: 500;
+            color: #141414;
+            letter-spacing: 0.02em;
+            margin: 0;
+            line-height: 1.1;
+          }
+
+          .craft-mobile-head-right {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+          }
+
+          .craft-mobile-counter {
+            font-family: 'Jost', sans-serif;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            color: #7A5C10;
+            background: #FAF8F3;
+            border: 1px solid rgba(139, 105, 20, 0.24);
+            border-radius: 999px;
+            padding: 4px 10px;
+          }
+
+          .craft-mobile-arrow {
+            width: 28px;
+            height: 28px;
+            border-radius: 999px;
+            border: 1px solid rgba(139, 105, 20, 0.24);
+            background: #FAF8F4;
+            color: #7A5C10;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            line-height: 1;
+            cursor: pointer;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+            transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+          }
+
+          .craft-mobile-arrow:active {
+            background: #8B6914;
+            border-color: #8B6914;
+            color: #ffffff;
+          }
+
+          /* Horizontal scroll-snap cinema carousel with right-edge peek & unclipped shadow */
+          .celebrate-right-col {
+            display: flex;
+            flex-direction: row;
+            gap: 12px;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scroll-snap-type: x mandatory;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            margin: 0 -16px;
+            padding: 6px 16px 20px;
+            scroll-padding-left: 16px;
+            scroll-padding-right: 16px;
+            min-height: 0;
+            height: auto;
+          }
+
+          .celebrate-right-col::-webkit-scrollbar {
+            display: none;
+          }
+
+          .craft-card {
+            flex: 0 0 84vw;
+            max-width: 340px;
+            min-height: 268px;
+            padding: 20px;
+            border-radius: 20px;
+            scroll-snap-align: center;
+            border: 1px solid rgba(184, 142, 60, 0.28);
+            box-shadow: 0 10px 24px rgba(14, 10, 6, 0.14);
+            transform: scale(0.96);
+            opacity: 0.85;
+            transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+                        opacity 0.35s ease,
+                        border-color 0.35s ease,
+                        box-shadow 0.35s ease;
+          }
+
+          .craft-card.is-active-mobile {
+            transform: scale(1);
+            opacity: 1;
+            border-color: rgba(223, 177, 91, 0.82);
+            box-shadow: 0 14px 28px rgba(12, 8, 5, 0.24), 0 0 0 1px rgba(223, 177, 91, 0.24);
+          }
+
+          .craft-card:hover {
+            transform: scale(1);
+          }
+
+          .craft-card-overlay {
+            background: linear-gradient(
+              180deg,
+              rgba(10, 8, 5, 0.42) 0%,
+              rgba(10, 8, 5, 0.08) 36%,
+              rgba(10, 8, 5, 0.68) 64%,
+              rgba(10, 8, 5, 0.96) 100%
+            );
+          }
+
+          .craft-card-title {
+            font-size: 27px;
+            line-height: 1.1;
+            letter-spacing: 0.02em;
+          }
+
+          .craft-card-desc {
+            display: block;
+            font-family: 'Jost', sans-serif;
+            font-size: 12.5px;
+            font-weight: 400;
+            line-height: 1.45;
+            color: rgba(255, 255, 255, 0.88);
+            text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
+            margin: 6px 0 0 0;
+            max-width: 100%;
+          }
+
+          /* Slim gold progress track + spacious 2x2 single-line luxury selector */
+          .craft-mobile-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: -4px;
+          }
+
+          .craft-mobile-progress {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
+            padding: 0 2px;
+          }
+
+          .craft-mobile-progress-seg {
+            height: 3px;
+            border-radius: 999px;
+            background: rgba(139, 105, 20, 0.14);
+            transition: background-color 0.28s ease;
+          }
+
+          .craft-mobile-progress-seg.active {
+            background: linear-gradient(90deg, #9C7A3C 0%, #C9A34E 100%);
+          }
+
+          .craft-mobile-pills {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+          }
+
+          .craft-mobile-pill {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 9px;
+            padding: 11px 12px;
+            border-radius: 12px;
+            border: 1px solid rgba(139, 105, 20, 0.16);
+            background: #FAF8F4;
+            color: #2E271E;
+            font-family: 'Jost', sans-serif;
+            font-size: 11.5px;
+            font-weight: 500;
+            line-height: 1.2;
+            letter-spacing: 0.01em;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+            transition: background 0.24s ease, color 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+          }
+
+          .craft-mobile-pill-num {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            background: rgba(139, 105, 20, 0.11);
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            color: #8B6914;
+            flex-shrink: 0;
+            transition: background-color 0.24s ease, color 0.24s ease;
+          }
+
+          .craft-mobile-pill-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+
+          .craft-mobile-pill.active {
+            background: linear-gradient(135deg, #A6843E 0%, #8B6914 100%);
+            border-color: #8B6914;
+            color: #FFFFFF;
+            font-weight: 600;
+            box-shadow: 0 8px 20px rgba(139, 105, 20, 0.26);
+          }
+
+          .craft-mobile-pill.active .craft-mobile-pill-num {
+            background: rgba(255, 255, 255, 0.22);
+            color: #FFFFFF;
           }
         }
       `}</style>
@@ -1381,29 +1736,102 @@ export default function GiftSection() {
         </div>
 
         {/* RIGHT COLUMN: 4 Pillars of Winsor Watch Craftsmanship */}
-        <div className="celebrate-right-col">
-          {CRAFTSMANSHIP_PILLARS.map((pillar, idx) => (
-            <div key={idx} className="craft-card group">
-              <Image
-                src={pillar.image}
-                alt={pillar.title}
-                fill
-                sizes="(max-width: 640px) 100vw, (max-width: 1023px) 50vw, 25vw"
-                className="craft-card-img"
-              />
-              <div className="craft-card-overlay" />
-              <div className="craft-card-content">
-                <div className="craft-card-header">
-                  <span className="craft-card-num">{pillar.num}</span>
-                  <span className="craft-card-badge">{pillar.badge}</span>
-                </div>
-                <div className="craft-card-footer">
-                  <div className="craft-card-accent-line" />
-                  <h3 className="craft-card-title">{pillar.title}</h3>
+        <div className="craft-showcase-wrap">
+          {/* Mobile-only luxury header with live slide counter & micro step arrows */}
+          <div className="craft-mobile-head">
+            <div>
+              <p className="craft-mobile-eyebrow">The Winsor Standard</p>
+              <h3 className="craft-mobile-heading">Crafted to Endure</h3>
+            </div>
+            <div className="craft-mobile-head-right">
+              <button
+                type="button"
+                aria-label="Previous highlight"
+                className="craft-mobile-arrow"
+                onClick={() => scrollToPillar((activePillar - 1 + CRAFTSMANSHIP_PILLARS.length) % CRAFTSMANSHIP_PILLARS.length)}
+              >
+                ‹
+              </button>
+              <span className="craft-mobile-counter" aria-live="polite">
+                0{activePillar + 1} / 0{CRAFTSMANSHIP_PILLARS.length}
+              </span>
+              <button
+                type="button"
+                aria-label="Next highlight"
+                className="craft-mobile-arrow"
+                onClick={() => scrollToPillar((activePillar + 1) % CRAFTSMANSHIP_PILLARS.length)}
+              >
+                ›
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={craftTrackRef}
+            onScroll={handleCraftScroll}
+            onTouchStart={clearProgrammaticLock}
+            onPointerDown={clearProgrammaticLock}
+            className="celebrate-right-col"
+            aria-label="Winsor Watch Craftsmanship Highlights"
+          >
+            {CRAFTSMANSHIP_PILLARS.map((pillar, idx) => (
+              <div
+                key={idx}
+                onClick={() => scrollToPillar(idx)}
+                className={`craft-card group${activePillar === idx ? ' is-active-mobile' : ''}`}
+              >
+                <Image
+                  src={pillar.image}
+                  alt={pillar.title}
+                  fill
+                  sizes="(max-width: 640px) 84vw, (max-width: 1023px) 50vw, 25vw"
+                  className="craft-card-img"
+                />
+                <div className="craft-card-overlay" />
+                <div className="craft-card-content">
+                  <div className="craft-card-header">
+                    <span className="craft-card-num">{pillar.num}</span>
+                    <span className="craft-card-badge">{pillar.badge}</span>
+                  </div>
+                  <div className="craft-card-footer">
+                    <div className="craft-card-accent-line" />
+                    <h3 className="craft-card-title">{pillar.title}</h3>
+                    <p className="craft-card-desc">{pillar.desc}</p>
+                  </div>
                 </div>
               </div>
+            ))}
+          </div>
+
+          {/* Mobile-only gold progress bar + spacious 2x2 single-line quick-switch selector */}
+          <div className="craft-mobile-controls" role="tablist" aria-label="Select craftsmanship highlight">
+            <div className="craft-mobile-progress" aria-hidden="true">
+              {CRAFTSMANSHIP_PILLARS.map((pillar, idx) => (
+                <span
+                  key={pillar.num}
+                  className={`craft-mobile-progress-seg${activePillar === idx ? ' active' : ''}`}
+                />
+              ))}
             </div>
-          ))}
+            <div className="craft-mobile-pills">
+              {CRAFTSMANSHIP_PILLARS.map((pillar, idx) => {
+                const isActive = activePillar === idx;
+                return (
+                  <button
+                    key={pillar.num}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => scrollToPillar(idx)}
+                    className={`craft-mobile-pill${isActive ? ' active' : ''}`}
+                  >
+                    <span className="craft-mobile-pill-num">{pillar.num}</span>
+                    <span className="craft-mobile-pill-label">{pillar.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
 
