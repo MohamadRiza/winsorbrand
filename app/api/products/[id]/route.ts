@@ -52,7 +52,17 @@ export async function GET(
       }
     }
 
-    return NextResponse.json({ success: true, data: product });
+    const isAdminOrDraft =
+      product.isActive === false || Boolean(req.cookies.get('admin_access_token')?.value);
+
+    return NextResponse.json(
+      { success: true, data: product },
+      {
+        headers: isAdminOrDraft
+          ? { 'Cache-Control': 'no-store' }
+          : { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120' },
+      }
+    );
   } catch {
     return NextResponse.json(
       { success: false, error: 'Server error' },

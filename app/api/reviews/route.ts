@@ -18,8 +18,13 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const reviews = await Review.find({ productId, status: 'approved' }).sort({ createdAt: -1 });
-    return NextResponse.json({ success: true, data: reviews });
+    const reviews = await Review.find({ productId, status: 'approved' })
+      .sort({ createdAt: -1 })
+      .lean();
+    return NextResponse.json(
+      { success: true, data: reviews },
+      { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120' } }
+    );
   } catch (error: any) {
     console.error('Fetch product reviews error:', error);
     return NextResponse.json(

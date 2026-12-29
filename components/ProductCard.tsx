@@ -12,6 +12,7 @@ interface ProductCardProps {
   toggleWishlist: (productId: string) => void;
   isWishlisted: boolean;
   ratingData?: { averageRating: number; reviewCount: number };
+  priority?: boolean;
 }
 
 export default function ProductCard({
@@ -21,6 +22,7 @@ export default function ProductCard({
   toggleWishlist,
   isWishlisted,
   ratingData,
+  priority = false,
 }: ProductCardProps) {
   const isSoldOut = (product as any).isSoldOut || (typeof (product as any).stock === 'number' && (product as any).stock <= 0);
   const avgRating = ratingData?.averageRating || 0;
@@ -81,7 +83,7 @@ export default function ProductCard({
           fill
           className="watch-card-image"
           sizes="(max-width: 480px) 50vw, (max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
-          priority
+          priority={priority}
         />
       </Link>
 

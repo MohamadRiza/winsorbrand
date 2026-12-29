@@ -64,28 +64,43 @@ function matchesWatchTypeFilter(product: IProduct, filter: WatchTypeFilter): boo
   return keywordMap[filter].some(kw => text.includes(kw));
 }
 
+// Map legacy heavy local PNG/JPG gift category paths to their pre-compressed WebP equivalents
+const GIFT_CATEGORY_WEBP_UPGRADES: Record<string, string> = {
+  '/gift_categories/Easter_sunday.png': '/gift_categories/Easter_sunday.webp',
+  '/gift_categories/Graduation.png': '/gift_categories/Graduation.webp',
+  '/gift_categories/eid.png': '/gift_categories/eid.webp',
+  '/gift_categories/esala_perahara.png': '/gift_categories/esala_perahara.webp',
+  '/gift_categories/fathers_day.png': '/gift_categories/fathers_day.webp',
+  '/gift_categories/mothers_day.png': '/gift_categories/mothers_day.webp',
+  '/gift_categories/sinhala_tamil_new_year.jpg': '/gift_categories/sinhala_tamil_new_year.webp',
+  '/gift_categories/taippongal.png': '/gift_categories/taippongal.webp',
+  '/gift_categories/valentines_day.png': '/gift_categories/valentines_day.webp',
+  '/gift_categories/xmass1.jpg': '/gift_categories/xmass1.webp',
+};
+
 // Slug to image mapping for active gift categories inside public/gift_categories
 function getGiftCategoryImage(slug: string, dbImage?: string): string {
   if (dbImage && dbImage.trim() && !dbImage.includes('new_year.avif')) {
-    return dbImage;
+    const trimmed = dbImage.trim();
+    return GIFT_CATEGORY_WEBP_UPGRADES[trimmed] || trimmed;
   }
   const mapping: Record<string, string> = {
-    'easter-sunday': '/gift_categories/Easter_sunday.png',
-    'graduation': '/gift_categories/Graduation.png',
-    'eid': '/gift_categories/eid.png',
-    'esala-perahara': '/gift_categories/esala_perahara.png',
-    'fathers-day': '/gift_categories/fathers_day.png',
-    'mothers-day': '/gift_categories/mothers_day.png',
+    'easter-sunday': '/gift_categories/Easter_sunday.webp',
+    'graduation': '/gift_categories/Graduation.webp',
+    'eid': '/gift_categories/eid.webp',
+    'esala-perahara': '/gift_categories/esala_perahara.webp',
+    'fathers-day': '/gift_categories/fathers_day.webp',
+    'mothers-day': '/gift_categories/mothers_day.webp',
     'new-year': '/gift_categories/new_year.webp',
     'newyear': '/gift_categories/new_year.webp',
     'new_year': '/gift_categories/new_year.webp',
-    'sinhala-tamil-new-year': '/gift_categories/sinhala_tamil_new_year.jpg',
-    'taippongal': '/gift_categories/taippongal.png',
-    'valentines-day': '/gift_categories/valentines_day.png',
+    'sinhala-tamil-new-year': '/gift_categories/sinhala_tamil_new_year.webp',
+    'taippongal': '/gift_categories/taippongal.webp',
+    'valentines-day': '/gift_categories/valentines_day.webp',
     'womens-day': '/gift_categories/womens_day.avif',
-    'xmass': '/gift_categories/xmass1.jpg',
-    'christmas': '/gift_categories/xmass1.jpg',
-    'xmas': '/gift_categories/xmass1.jpg',
+    'xmass': '/gift_categories/xmass1.webp',
+    'christmas': '/gift_categories/xmass1.webp',
+    'xmas': '/gift_categories/xmass1.webp',
   };
   return mapping[slug] || '/gift_categories/new_year.webp';
 }
@@ -1163,7 +1178,7 @@ export default function GiftsPage() {
           {/* Right Column: Featured Image Card */}
           <div className="gifts-hero-img-card">
             <Image 
-              src="/graduation_gift.png" 
+              src="/graduation_gift.webp" 
               alt="Winsor Gifting Collection" 
               fill 
               sizes="(max-width: 900px) 100vw, 500px" 
@@ -1305,7 +1320,7 @@ export default function GiftsPage() {
                       key: 'all',
                       slug: 'all',
                       label: 'ALL OCCASIONS',
-                      bgSrc: '/graduation_gift.png',
+                      bgSrc: '/graduation_gift.webp',
                       watchSrc: '/winsor_hero_backgroundremoved.webp',
                     },
                     ...giftCategories.map(cat => ({
@@ -1535,7 +1550,7 @@ export default function GiftsPage() {
         )}
 
         {/* Black Moving Marquee Ribbon & VIP Newsletter Card */}
-        <NewsletterCard imageSrc="/graduation_gift.png" badgeText="WINSOR GIFTS CONCIERGE" />
+        <NewsletterCard imageSrc="/graduation_gift.webp" badgeText="WINSOR GIFTS CONCIERGE" />
       </div>
     </main>
   );

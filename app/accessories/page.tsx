@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCurrency } from '@/app/context/CurrencyContext';
@@ -157,7 +157,9 @@ function AccessoriesCollectionContent() {
           ? 'unisex'
           : 'all';
 
+  const PAGE_SIZE = 50;
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedType, setSelectedType] = useState<AccessoryTypeFilter>(validInitialType);
   const [selectedAudience, setSelectedAudience] = useState<AccessoryAudienceFilter>(validInitialAudience);
   const [priceSort, setPriceSort] = useState<'none' | 'low-to-high' | 'high-to-low'>('none');
@@ -234,8 +236,23 @@ function AccessoriesCollectionContent() {
 
   const [products, setProducts] = useState<IProduct[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalAccessories, setTotalAccessories] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [catalogEmpty, setCatalogEmpty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewRatings, setReviewRatings] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
+
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const requestGenRef = useRef(0);
+  const isLoadingMoreRef = useRef(false);
+  const fetchedRatingIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 260);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   useEffect(() => {
     setSelectedType(validInitialType);
@@ -246,24 +263,6 @@ function AccessoriesCollectionContent() {
   }, [validInitialAudience]);
 
   useEffect(() => {
-    async function loadProducts() {
-      try {
-        setLoading(true);
-        const res = await fetch('/api/products');
-        const data = await res.json();
-        if (data.success) {
-          setProducts(data.data || []);
-        } else {
-          setError(data.error || 'Failed to load accessories');
-        }
-      } catch (err: any) {
-        setError(err?.message || 'An error occurred');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadProducts();
-
     const savedWishlist = localStorage.getItem('winsor_wishlist');
     if (savedWishlist) {
       try {
@@ -272,19 +271,155 @@ function AccessoriesCollectionContent() {
     }
   }, []);
 
-  const allAccessories = useMemo(() => products.filter(isAccessoryProduct), [products]);
+  const buildAccessoriesUrl = useCallback(
+    (pageNum: number) => {
+      const params = new URLSearchParams();
+      params.set('type', 'accessory');
+      params.set('fields', 'card');
+      params.set('page', String(pageNum));
+      params.set('limit', String(PAGE_SIZE));
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (selectedAudience !== 'all') params.set('audience', selectedAudience);
+      if (selectedType !== 'all') params.set('accessoryType', selectedType);
+      if (priceSort !== 'none') params.set('sort', priceSort);
+      return `/api/products?${params.toString()}`;
+    },
+    [debouncedSearch, selectedAudience, selectedType, priceSort]
+  );
+
+  // Load first 50 accessories whenever filters/sort change
+  useEffect(() => {
+    const gen = ++requestGenRef.current;
+    isLoadingMoreRef.current = false;
+    const hasActiveFilters =
+      Boolean(debouncedSearch) || selectedAudience !== 'all' || selectedType !== 'all';
+
+    async function loadFirstPage() {
+      try {
+        setLoading(true);
+        setError(null);
+        const res = await fetch(buildAccessoriesUrl(1));
+        const data = await res.json();
+        if (gen !== requestGenRef.current) return;
+
+        if (data.success) {
+          const list: IProduct[] = data.data || [];
+          const total = data.pagination?.total ?? list.length;
+          setProducts(list);
+          setCurrentPage(1);
+          setTotalAccessories(total);
+          setHasMore(Boolean(data.pagination?.hasMore));
+          if (!hasActiveFilters) {
+            setCatalogEmpty(total === 0);
+          } else if (total > 0) {
+            setCatalogEmpty(false);
+          }
+        } else {
+          setError(data.error || 'Failed to load accessories');
+        }
+      } catch (err: any) {
+        if (gen === requestGenRef.current) {
+          setError(err?.message || 'An error occurred');
+        }
+      } finally {
+        if (gen === requestGenRef.current) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadFirstPage();
+  }, [buildAccessoriesUrl, debouncedSearch, selectedAudience, selectedType]);
+
+  // Load next 50 accessories automatically near bottom of grid
+  const loadMoreAccessories = useCallback(async () => {
+    if (isLoadingMoreRef.current || !hasMore || loading) return;
+    isLoadingMoreRef.current = true;
+    setLoadingMore(true);
+    const gen = requestGenRef.current;
+    const nextPage = currentPage + 1;
+
+    try {
+      const res = await fetch(buildAccessoriesUrl(nextPage));
+      const data = await res.json();
+      if (gen !== requestGenRef.current) return;
+
+      if (data.success) {
+        const incoming: IProduct[] = data.data || [];
+        setProducts((prev) => {
+          const seen = new Set(prev.map((p) => p._id));
+          const uniqueNew = incoming.filter((p) => p._id && !seen.has(p._id));
+          return [...prev, ...uniqueNew];
+        });
+        setCurrentPage(nextPage);
+        if (typeof data.pagination?.total === 'number') {
+          setTotalAccessories(data.pagination.total);
+        }
+        setHasMore(Boolean(data.pagination?.hasMore) && incoming.length > 0);
+      }
+    } catch {
+      // ignore transient pagination error
+    } finally {
+      if (gen === requestGenRef.current) {
+        setLoadingMore(false);
+      }
+      isLoadingMoreRef.current = false;
+    }
+  }, [hasMore, loading, currentPage, buildAccessoriesUrl]);
 
   useEffect(() => {
-    if (allAccessories.length === 0) return;
-    const ids = allAccessories.map((p) => p._id).filter(Boolean).join(',');
-    if (!ids) return;
-    fetch(`/api/reviews/ratings?ids=${ids}`)
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || !hasMore || loading) return;
+
+    const checkPosition = () => {
+      const rect = sentinel.getBoundingClientRect();
+      if (rect.top <= window.innerHeight + 700) {
+        loadMoreAccessories();
+      }
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]?.isIntersecting) {
+            loadMoreAccessories();
+          }
+        },
+        { rootMargin: '700px 0px' }
+      );
+      observer.observe(sentinel);
+    }
+
+    window.addEventListener('scroll', checkPosition, { passive: true });
+    checkPosition();
+
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener('scroll', checkPosition);
+    };
+  }, [hasMore, loading, loadMoreAccessories]);
+
+  // Incrementally fetch review ratings ONLY for newly loaded accessory IDs
+  useEffect(() => {
+    if (products.length === 0) return;
+    const missingIds = products
+      .map((p) => p._id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0 && !fetchedRatingIdsRef.current.has(id));
+    if (missingIds.length === 0) return;
+
+    missingIds.forEach((id) => fetchedRatingIdsRef.current.add(id));
+    fetch(`/api/reviews/ratings?ids=${missingIds.join(',')}`)
       .then((r) => r.json())
       .then((data) => {
-        if (data.success) setReviewRatings(data.data || {});
+        if (data.success && data.data) {
+          setReviewRatings((prev) => ({ ...prev, ...data.data }));
+        }
       })
       .catch(() => {});
-  }, [allAccessories]);
+  }, [products]);
+
+  const filteredProducts = products;
 
   const toggleWishlist = (productId: string) => {
     const prod = products.find((p) => p._id === productId);
@@ -300,36 +435,6 @@ function AccessoriesCollectionContent() {
     setWishlist(updated);
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
-
-  const filteredProducts = useMemo(() => {
-    let result = [...allAccessories];
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        (p) =>
-          p.title.toLowerCase().includes(q) ||
-          (p.description || '').toLowerCase().includes(q) ||
-          (p.modelNo || '').toLowerCase().includes(q)
-      );
-    }
-
-    if (selectedAudience !== 'all') {
-      result = result.filter((p) => matchesAccessoryAudience(p, selectedAudience));
-    }
-
-    if (selectedType !== 'all') {
-      result = result.filter((p) => matchesAccessorySubType(p, selectedType));
-    }
-
-    if (priceSort === 'low-to-high') {
-      result.sort((a, b) => a.price - b.price);
-    } else if (priceSort === 'high-to-low') {
-      result.sort((a, b) => b.price - a.price);
-    }
-
-    return result;
-  }, [allAccessories, searchQuery, selectedAudience, selectedType, priceSort]);
 
   const scrollToCatalog = () => {
     setSelectedType('all');
@@ -1228,9 +1333,9 @@ function AccessoriesCollectionContent() {
               })}
             </div>
           </div>
-          {!loading && allAccessories.length > 0 && (
+          {!loading && totalAccessories > 0 && (
             <span style={{ fontSize: '12px', color: 'rgba(20, 20, 20, 0.52)', letterSpacing: '0.03em' }}>
-              Showing <strong style={{ color: '#141414' }}>{filteredProducts.length}</strong> of {allAccessories.length} {allAccessories.length === 1 ? 'accessory' : 'accessories'}
+              Showing <strong style={{ color: '#141414' }}>{filteredProducts.length}</strong> of {totalAccessories} {totalAccessories === 1 ? 'accessory' : 'accessories'}
             </span>
           )}
         </div>
@@ -1323,7 +1428,7 @@ function AccessoriesCollectionContent() {
           <div style={{ textAlign: 'center', padding: '60px 20px', color: '#c93b2b' }}>
             <p>{error}</p>
           </div>
-        ) : allAccessories.length === 0 ? (
+        ) : catalogEmpty ? (
           <div
             style={{
               background: '#ffffff',
@@ -1444,19 +1549,74 @@ function AccessoriesCollectionContent() {
             </button>
           </div>
         ) : (
-          <div className="product-grid">
-            {filteredProducts.map((p) => (
-              <ProductCard
-                key={p._id}
-                product={p}
-                convertPrice={convertPrice}
-                addToCart={addToCart}
-                toggleWishlist={toggleWishlist}
-                isWishlisted={Boolean(p._id && wishlist.includes(p._id))}
-                ratingData={p._id ? reviewRatings[p._id] : undefined}
-              />
-            ))}
-          </div>
+          <>
+            <div className="product-grid">
+              {filteredProducts.map((p, idx) => (
+                <ProductCard
+                  key={p._id}
+                  product={p}
+                  convertPrice={convertPrice}
+                  addToCart={addToCart}
+                  toggleWishlist={toggleWishlist}
+                  isWishlisted={Boolean(p._id && wishlist.includes(p._id))}
+                  ratingData={p._id ? reviewRatings[p._id] : undefined}
+                  priority={idx < 4}
+                />
+              ))}
+            </div>
+
+            {/* 50-by-50 Infinite Scroll Sentinel & Load More Fallback */}
+            {hasMore && (
+              <div
+                ref={loadMoreSentinelRef}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '34px 16px 10px',
+                  gap: '12px',
+                }}
+              >
+                {loadingMore ? (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontSize: '12px', letterSpacing: '0.12em', textTransform: 'uppercase', color: '#8B6914', fontWeight: 600 }}>
+                    <span
+                      style={{
+                        width: '16px',
+                        height: '16px',
+                        borderRadius: '50%',
+                        border: '2px solid rgba(139,105,20,0.25)',
+                        borderTopColor: '#8B6914',
+                        display: 'inline-block',
+                        animation: 'accSpin 0.8s linear infinite',
+                      }}
+                    />
+                    Loading more accessories…
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={loadMoreAccessories}
+                    style={{
+                      background: '#FFFFFF',
+                      border: '1px solid rgba(139, 105, 20, 0.35)',
+                      color: '#8B6914',
+                      padding: '11px 28px',
+                      borderRadius: '6px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      letterSpacing: '0.16em',
+                      textTransform: 'uppercase',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Load More ({Math.max(0, totalAccessories - filteredProducts.length)} remaining)
+                  </button>
+                )}
+                <style>{`@keyframes accSpin { to { transform: rotate(360deg); } }`}</style>
+              </div>
+            )}
+          </>
         )}
       </main>
 

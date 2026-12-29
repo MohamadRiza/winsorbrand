@@ -2948,7 +2948,7 @@ export default function CartPage() {
                                                 </button>
 
                                                 <img
-                                                  src="/graduation_gift.png"
+                                                  src="/graduation_gift.webp"
                                                   alt="Winsor Premium Gift Presentation"
                                                   style={{
                                                     width: '100%',
@@ -3014,7 +3014,7 @@ export default function CartPage() {
                                               }} />
 
                                               <img
-                                                src="/graduation_gift.png"
+                                                src="/graduation_gift.webp"
                                                 alt="Winsor Premium Gift Presentation"
                                                 style={{
                                                   width: '100%',

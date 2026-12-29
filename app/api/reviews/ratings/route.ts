@@ -22,8 +22,9 @@ export async function GET(req: NextRequest) {
       .filter((s) => /^[a-fA-F0-9]{24}$/.test(s));
 
     const uniqueIds = Array.from(new Set(rawIds)).slice(0, MAX_PRODUCT_IDS);
+    const cacheHeaders = { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' };
     if (uniqueIds.length === 0) {
-      return NextResponse.json({ success: true, data: {} });
+      return NextResponse.json({ success: true, data: {} }, { headers: cacheHeaders });
     }
 
     await connectDB();
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
       };
     }
 
-    return NextResponse.json({ success: true, data: ratingsMap });
+    return NextResponse.json({ success: true, data: ratingsMap }, { headers: cacheHeaders });
   } catch (error: any) {
     console.error('Bulk ratings fetch error:', error);
     return NextResponse.json({ success: false, error: 'Server error' }, { status: 500 });

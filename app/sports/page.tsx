@@ -13,6 +13,8 @@ import ProductCardSkeletonGrid from '@/components/ProductCardSkeletonGrid';
 import WinsorLoader from '@/components/WinsorLoader';
 import { showWishlistToast } from '@/components/WinsorToaster';
 import SportsHeroTypewriter from './SportsHeroTypewriter';
+import { usePaginatedProducts } from '@/lib/usePaginatedProducts';
+import CatalogLoadMoreFooter from '@/components/CatalogLoadMoreFooter';
 
 interface IGiftCategory {
   _id: string;
@@ -21,7 +23,7 @@ interface IGiftCategory {
 }
 
 const getWatchImageUrl = (p: IProduct): string => {
-  if (!p) return '/winsor_man.png';
+  if (!p) return '/winsor_man.webp';
   if (p.thumbnail?.url) return p.thumbnail.url;
   if (typeof p.thumbnail === 'string' && p.thumbnail) return p.thumbnail;
   if (Array.isArray((p as any).images) && (p as any).images.length > 0) {
@@ -38,7 +40,7 @@ const getWatchImageUrl = (p: IProduct): string => {
       if (vImg0?.url) return vImg0.url;
     }
   }
-  return '/winsor_man.png';
+  return '/winsor_man.webp';
 };
 
 function SportsCollectionContent() {
@@ -54,55 +56,41 @@ function SportsCollectionContent() {
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
-  // API States
-  const [products, setProducts] = useState<IProduct[]>([]);
+  // API States — 50-by-50 server-paginated infinite scroll
+  const {
+    products,
+    loading,
+    loadingMore,
+    error,
+    hasMore,
+    totalCount,
+    reviewRatings,
+    loadMore,
+    loadMoreSentinelRef,
+  } = usePaginatedProducts({
+    type: 'watch',
+    section: selectedSection,
+    sectionMode: 'fuzzy',
+    gift: selectedGift,
+    search: searchQuery,
+    sort: priceSort,
+    pageSize: 50,
+  });
   const [giftCategories, setGiftCategories] = useState<IGiftCategory[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reviewRatings, setReviewRatings] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        const [prodRes, catRes] = await Promise.all([
-          fetch('/api/products'),
-          fetch('/api/gift-categories')
-        ]);
-        const prodData = await prodRes.json();
-        const catData = await catRes.json();
-
-        if (prodData.success) {
-          setProducts(prodData.data || []);
-        } else {
-          setError(prodData.error || 'Failed to fetch products');
-        }
-
-        if (catData.success) {
-          setGiftCategories(catData.data || []);
-        }
-      } catch (err: any) {
-        setError(err.message || 'An error occurred');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
+    fetch('/api/gift-categories')
+      .then(r => r.json())
+      .then(catData => {
+        if (catData.success) setGiftCategories(catData.data || []);
+      })
+      .catch(() => {});
 
     const savedWishlist = localStorage.getItem('winsor_wishlist');
     if (savedWishlist) {
       try { setWishlist(JSON.parse(savedWishlist)); } catch (e) {}
     }
   }, []);
-
-  useEffect(() => {
-    if (products.length === 0) return;
-    const ids = products.map(p => p._id).filter(Boolean).join(',');
-    fetch(`/api/reviews/ratings?ids=${ids}`)
-      .then(r => r.json())
-      .then(data => { if (data.success) setReviewRatings(data.data || {}); })
-      .catch(() => {});
-  }, [products]);
 
   const toggleWishlist = (productId: string) => {
     const prod = products.find(p => p._id === productId);
@@ -119,57 +107,7 @@ function SportsCollectionContent() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo (Sports watches focus, excludes accessories)
-  const filteredProducts = useMemo(() => {
-    let result = products.filter(
-      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
-    );
-
-    // 1. Text Search Filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        p => p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)
-      );
-    }
-
-    // 2. Collection Section Filter (Defaults to 'sports' or sports matches)
-    if (selectedSection !== 'all') {
-      result = result.filter(p => {
-        if (p.collectionSections?.includes(selectedSection)) return true;
-        const titleLower = p.title.toLowerCase();
-        const descLower = (p.description || '').toLowerCase();
-        if (selectedSection === 'sports') {
-          return titleLower.includes('sport') || titleLower.includes('diver') || titleLower.includes('chronograph') || descLower.includes('sport');
-        }
-        if (selectedSection === 'new') {
-          return (p as any).isNewArrival || p.collectionSections?.includes('new') || titleLower.includes('new') || titleLower.includes('2026') || titleLower.includes('latest');
-        }
-        if (selectedSection === 'luxury') {
-          return p.collectionSections?.includes('luxury') || titleLower.includes('executive') || titleLower.includes('luxury') || descLower.includes('luxury');
-        }
-        if (selectedSection === 'limited') {
-          return p.collectionSections?.includes('limited') || titleLower.includes('limited') || titleLower.includes('reserve') || titleLower.includes('edition');
-        }
-        return false;
-      });
-    }
-    // When selectedSection === 'all', all products are displayed without section exclusion
-
-    // 3. Seasonal / Gift Category Filter
-    if (selectedGift !== 'all') {
-      result = result.filter(p => p.giftCategories?.includes(selectedGift));
-    }
-
-    // 4. Price Sorting
-    if (priceSort === 'low-to-high') {
-      result.sort((a, b) => a.price - b.price);
-    } else if (priceSort === 'high-to-low') {
-      result.sort((a, b) => b.price - a.price);
-    }
-
-    return result;
-  }, [products, searchQuery, selectedSection, selectedGift, priceSort]);
+  const filteredProducts = products;
 
   return (
     <div style={{ backgroundColor: '#ffffff', color: '#141414', minHeight: '100vh', fontFamily: "'Jost', sans-serif", paddingBottom: '20px' }}>
@@ -711,7 +649,7 @@ function SportsCollectionContent() {
             <SportsHeroTypewriter />
             <div className="sports-hero-pills-row" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
               <div style={{ padding: '8px 18px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: '4px', fontSize: '10px', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 500, color: '#ffffff' }}>
-                {loading ? 'CURATED TIMEPIECES AVAILABLE' : `${filteredProducts.length} SPORT TIMEPIECES AVAILABLE`}
+                {loading ? 'CURATED TIMEPIECES AVAILABLE' : `${totalCount} SPORT TIMEPIECES AVAILABLE`}
               </div>
             </div>
           </div>
@@ -719,7 +657,7 @@ function SportsCollectionContent() {
           {/* Right Column: Featured Image Card */}
           <div className="sports-hero-img-card">
             <Image 
-              src="/Sport_Watch_Actor_img.png" 
+              src="/Sport_Watch_Actor_img.webp" 
               alt="Winsor Sport Collection" 
               fill 
               sizes="(max-width: 900px) 100vw, 500px" 
@@ -932,19 +870,31 @@ function SportsCollectionContent() {
             </button>
           </div>
         ) : (
-          <div className="product-grid">
-            {filteredProducts.map((p) => (
-              <ProductCard
-                key={p._id}
-                product={p}
-                convertPrice={convertPrice}
-                addToCart={addToCart}
-                toggleWishlist={toggleWishlist}
-                isWishlisted={Boolean(p._id && wishlist.includes(p._id))}
-                ratingData={p._id ? reviewRatings[p._id] : undefined}
-              />
-            ))}
-          </div>
+          <>
+            <div className="product-grid">
+              {filteredProducts.map((p, idx) => (
+                <ProductCard
+                  key={p._id}
+                  product={p}
+                  convertPrice={convertPrice}
+                  addToCart={addToCart}
+                  toggleWishlist={toggleWishlist}
+                  isWishlisted={Boolean(p._id && wishlist.includes(p._id))}
+                  ratingData={p._id ? reviewRatings[p._id] : undefined}
+                  priority={idx < 4}
+                />
+              ))}
+            </div>
+            <CatalogLoadMoreFooter
+              loadedCount={filteredProducts.length}
+              totalCount={totalCount}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={loadMore}
+              sentinelRef={loadMoreSentinelRef}
+              itemLabel="timepieces"
+            />
+          </>
         )}
 
       </main>

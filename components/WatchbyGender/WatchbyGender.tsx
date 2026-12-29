@@ -321,13 +321,13 @@ export default function GenderCollectionSection() {
   }, []);
 
   const menData = {
-    image: '/winsor_man.png',
+    image: '/winsor_man.webp',
     video: '/Winsor_men_vid.webm',
     title: "Engineered for those who never settle.",
   };
 
   const womenData = {
-    image: '/winsor_girl_G.png',
+    image: '/winsor_girl_G.webp',
     video: '/Winsor_gir_vid.webm',
     title: "Timeless beauty that complements every you.",
   };

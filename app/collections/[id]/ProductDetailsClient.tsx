@@ -22,9 +22,15 @@ import {
 
 interface ProductDetailsClientProps {
   id: string;
+  initialProduct?: IProduct | null;
+  initialReviews?: any[];
 }
 
-export default function ProductDetailsClient({ id }: ProductDetailsClientProps) {
+export default function ProductDetailsClient({
+  id,
+  initialProduct = null,
+  initialReviews,
+}: ProductDetailsClientProps) {
   const { convertPrice } = useCurrency();
   const { addToCart } = useCart();
   const router = useRouter();
@@ -34,15 +40,19 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [showBuyNowModal, setShowBuyNowModal] = useState(false);
   const [buyerProfile, setBuyerProfile] = useState<any>(null);
+  const lastProfileLoadRef = useRef<number>(0);
 
-  // Preload buyer profile when signed in & refresh on window focus
+  // Preload buyer profile when signed in (throttled on window focus to avoid redundant API calls)
   useEffect(() => {
     if (!isSignedIn || !user) {
       setBuyerProfile(null);
       return;
     }
 
-    const loadProfile = async () => {
+    const loadProfile = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastProfileLoadRef.current < 60_000) return;
+      lastProfileLoadRef.current = now;
       try {
         const userEmail = user.primaryEmailAddress?.emailAddress || '';
         const params = new URLSearchParams();
@@ -58,26 +68,40 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
       }
     };
 
-    loadProfile();
+    loadProfile(true);
 
     const handleWindowFocus = () => {
-      loadProfile();
+      loadProfile(false);
+    };
+    const handleStorageChange = () => {
+      loadProfile(true);
     };
     window.addEventListener('focus', handleWindowFocus);
-    window.addEventListener('storage', handleWindowFocus);
+    window.addEventListener('storage', handleStorageChange);
     return () => {
       window.removeEventListener('focus', handleWindowFocus);
-      window.removeEventListener('storage', handleWindowFocus);
+      window.removeEventListener('storage', handleStorageChange);
     };
   }, [isSignedIn, user]);
 
-  // API States
-  const [product, setProduct] = useState<IProduct | null>(null);
-  const [loading, setLoading] = useState(true);
+  const hasInitialMatch = Boolean(
+    initialProduct && initialProduct._id === id && !isAccessoryProduct(initialProduct)
+  );
+  const initialPrimaryImage = hasInitialMatch
+    ? initialProduct?.colorVariants?.[0]?.image?.url || initialProduct?.thumbnail?.url || ''
+    : '';
+  const initialPrimaryVariant =
+    hasInitialMatch && initialProduct?.colorVariants?.length
+      ? initialProduct.colorVariants[0]
+      : null;
+
+  // API States (hydrated immediately from SSR when available — zero loading spinner flash)
+  const [product, setProduct] = useState<IProduct | null>(hasInitialMatch ? initialProduct : null);
+  const [loading, setLoading] = useState(!hasInitialMatch);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedImage, setSelectedImage] = useState<string>('');
-  const [selectedVariant, setSelectedVariant] = useState<ColorVariant | null>(null);
+  const [selectedImage, setSelectedImage] = useState<string>(initialPrimaryImage);
+  const [selectedVariant, setSelectedVariant] = useState<ColorVariant | null>(initialPrimaryVariant);
   const [activeMediaType, setActiveMediaType] = useState<'image' | 'video'>('image');
 
   // Cart Interaction States
@@ -96,7 +120,7 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
   const [deliveryOpen, setDeliveryOpen] = useState(false);
 
   // Reviews States
-  const [reviews, setReviews] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[]>(hasInitialMatch && Array.isArray(initialReviews) ? initialReviews : []);
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'photos' | 1 | 2 | 3 | 4 | 5>('all');
   const [visibleReviewsCount, setVisibleReviewsCount] = useState<number>(5);
@@ -234,8 +258,27 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
     scrollToPairing(nextIdx);
   };
 
-  // Fetch product data on mount/id change
+  // Fetch product data on mount/id change (skip redundant fetch when SSR hydrated)
   useEffect(() => {
+    if (initialProduct && initialProduct._id === id) {
+      if (isAccessoryProduct(initialProduct)) {
+        router.replace(`/accessories/${id}`);
+        return;
+      }
+      setProduct(initialProduct);
+      setSelectedImage(
+        initialProduct.colorVariants?.[0]?.image?.url || initialProduct.thumbnail?.url || ''
+      );
+      setSelectedVariant(
+        initialProduct.colorVariants && initialProduct.colorVariants.length > 0
+          ? initialProduct.colorVariants[0]
+          : null
+      );
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     async function loadProduct() {
       try {
         setLoading(true);
@@ -261,8 +304,8 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
           }
         }
 
-        // Fallback: fetch available products if specific ID lookup was not found
-        const fallbackRes = await fetch('/api/products');
+        // Fallback: fetch only 1 watch if specific ID lookup was not found
+        const fallbackRes = await fetch('/api/products?type=watch&limit=1');
         if (fallbackRes.ok && fallbackRes.headers.get('content-type')?.includes('application/json')) {
           const fallbackData = await fallbackRes.json();
           if (fallbackData.success && Array.isArray(fallbackData.data) && fallbackData.data.length > 0) {
@@ -288,9 +331,15 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
       }
     }
     loadProduct();
-  }, [id]);
+  }, [id, initialProduct, router]);
 
   useEffect(() => {
+    if (initialProduct && initialProduct._id === id && Array.isArray(initialReviews)) {
+      setReviews(initialReviews);
+      setLoadingReviews(false);
+      return;
+    }
+
     async function loadReviews() {
       try {
         setLoadingReviews(true);
@@ -310,7 +359,7 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
       }
     }
     loadReviews();
-  }, [id]);
+  }, [id, initialProduct, initialReviews]);
 
   // Create list of all gallery images for thumbnails
   const galleryImages = useMemo(() => {
@@ -439,29 +488,35 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
     return 'Gents';
   };
 
-  // Fetch suggestions
+  // Fetch only 4 lightweight watch suggestions (never downloads all 100+ products)
   useEffect(() => {
-    if (!product) return;
+    if (!product?._id) return;
     const currentProduct = product;
+    const controller = new AbortController();
+
     async function loadSuggestions() {
       try {
-        const res = await fetch('/api/products');
+        const currentGender = getProductGender(currentProduct);
+        const params = new URLSearchParams({
+          type: 'watch',
+          fields: 'card',
+          limit: '4',
+          exclude: currentProduct._id || '',
+        });
+        if (currentGender === 'Gents' || currentGender === 'Ladies') {
+          params.set('preferGender', currentGender.toLowerCase());
+        }
+
+        const res = await fetch(`/api/products?${params.toString()}`, { signal: controller.signal });
         const data = await res.json();
-        if (data.success && data.data) {
-          const allProd: IProduct[] = data.data;
-          const filtered = allProd.filter(p => p._id !== currentProduct._id && !isAccessoryProduct(p));
-
-          const currentGender = getProductGender(currentProduct);
-          const matchingGender = filtered.filter(p => getProductGender(p) === currentGender);
-          const otherGender = filtered.filter(p => getProductGender(p) !== currentGender);
-
-          const combined = [...matchingGender, ...otherGender].slice(0, 4);
+        if (data.success && Array.isArray(data.data)) {
+          const combined: IProduct[] = data.data.slice(0, 4);
           setSuggestions(combined);
 
           const ids = combined.map(p => p._id).filter(Boolean).join(',');
           if (ids) {
             try {
-              const rRes = await fetch(`/api/reviews/ratings?ids=${ids}`);
+              const rRes = await fetch(`/api/reviews/ratings?ids=${ids}`, { signal: controller.signal });
               if (rRes.ok) {
                 const rData = await rRes.json();
                 if (rData.success && rData.data) {
@@ -473,11 +528,14 @@ export default function ProductDetailsClient({ id }: ProductDetailsClientProps) 
             }
           }
         }
-      } catch (err) {
-        console.error('Failed to load suggestions:', err);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.error('Failed to load suggestions:', err);
+        }
       }
     }
     loadSuggestions();
+    return () => controller.abort();
   }, [product]);
 
   // Track Meta Pixel ViewContent once per loaded product

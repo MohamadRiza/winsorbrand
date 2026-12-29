@@ -13,6 +13,8 @@ import ProductCard from '@/components/ProductCard';
 import ProductCardSkeletonGrid from '@/components/ProductCardSkeletonGrid';
 import WinsorLoader from '@/components/WinsorLoader';
 import WomensHeroTypewriter from './WomensHeroTypewriter';
+import { usePaginatedProducts } from '@/lib/usePaginatedProducts';
+import CatalogLoadMoreFooter from '@/components/CatalogLoadMoreFooter';
 
 // Helper to determine product gender
 const getProductGender = (product: IProduct): 'Gents' | 'Ladies' | 'Unisex' => {
@@ -86,55 +88,42 @@ function WomensCollectionContent() {
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
-  // API States
-  const [products, setProducts] = useState<IProduct[]>([]);
+  // API States — 50-by-50 server-paginated infinite scroll
+  const {
+    products,
+    loading,
+    loadingMore,
+    error,
+    hasMore,
+    totalCount,
+    reviewRatings,
+    loadMore,
+    loadMoreSentinelRef,
+  } = usePaginatedProducts({
+    type: 'watch',
+    gender: 'ladies',
+    section: selectedSection,
+    sectionMode: 'fuzzy',
+    gift: selectedGift,
+    search: searchQuery,
+    sort: priceSort,
+    pageSize: 50,
+  });
   const [giftCategories, setGiftCategories] = useState<IGiftCategory[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reviewRatings, setReviewRatings] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        const [prodRes, catRes] = await Promise.all([
-          fetch('/api/products'),
-          fetch('/api/gift-categories')
-        ]);
-        const prodData = await prodRes.json();
-        const catData = await catRes.json();
-
-        if (prodData.success) {
-          setProducts(prodData.data || []);
-        } else {
-          throw new Error(prodData.error || 'Failed to fetch timepieces');
-        }
-
-        if (catData.success) {
-          setGiftCategories(catData.data || []);
-        }
-      } catch (err: any) {
-        setError(err.message || 'Error loading products');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
+    fetch('/api/gift-categories')
+      .then(r => r.json())
+      .then(catData => {
+        if (catData.success) setGiftCategories(catData.data || []);
+      })
+      .catch(() => {});
 
     const savedWishlist = localStorage.getItem('winsor_wishlist');
     if (savedWishlist) {
       try { setWishlist(JSON.parse(savedWishlist)); } catch (e) {}
     }
   }, []);
-
-  useEffect(() => {
-    if (products.length === 0) return;
-    const ids = products.map(p => p._id).filter(Boolean).join(',');
-    fetch(`/api/reviews/ratings?ids=${ids}`)
-      .then(r => r.json())
-      .then(data => { if (data.success) setReviewRatings(data.data || {}); })
-      .catch(() => {});
-  }, [products]);
 
   const toggleWishlist = (productId: string) => {
     const prod = products.find(p => p._id === productId);
@@ -151,62 +140,7 @@ function WomensCollectionContent() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo (strictly defaults to Ladies watches, excludes accessories)
-  const filteredProducts = useMemo(() => {
-    let result = products.filter(
-      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
-    );
-
-    // 1. Text Search Filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        p => p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)
-      );
-    }
-
-    // 2. Gender Filter (Strictly Women's & Unisex for Women's Page)
-    result = result.filter(p => {
-      const g = getProductGender(p).toLowerCase();
-      return g === 'ladies' || g === 'unisex';
-    });
-
-    // 3. Collection Section Filter
-    if (selectedSection !== 'all') {
-      result = result.filter(p => {
-        if (p.collectionSections?.includes(selectedSection)) return true;
-        const titleLower = p.title.toLowerCase();
-        const descLower = (p.description || '').toLowerCase();
-        if (selectedSection === 'sports') {
-          return titleLower.includes('sport') || descLower.includes('sport');
-        }
-        if (selectedSection === 'luxury') {
-          return titleLower.includes('classic') || titleLower.includes('luxury') || titleLower.includes('executive') || descLower.includes('classic');
-        }
-        if (selectedSection === 'new') {
-          return (p as any).isNewArrival || titleLower.includes('new') || titleLower.includes('2026') || titleLower.includes('latest');
-        }
-        if (selectedSection === 'limited') {
-          return titleLower.includes('limited') || titleLower.includes('reserve') || titleLower.includes('edition');
-        }
-        return false;
-      });
-    }
-
-    // 4. Seasonal / Occasion Filter
-    if (selectedGift !== 'all') {
-      result = result.filter(p => p.giftCategories?.includes(selectedGift));
-    }
-
-    // 5. Price Sorting
-    if (priceSort === 'low-to-high') {
-      result.sort((a, b) => a.price - b.price);
-    } else if (priceSort === 'high-to-low') {
-      result.sort((a, b) => b.price - a.price);
-    }
-
-    return result;
-  }, [products, searchQuery, selectedSection, selectedGift, priceSort]);
+  const filteredProducts = products;
 
   return (
     <div style={{ backgroundColor: '#ffffff', color: '#141414', minHeight: '100vh', fontFamily: "'Jost', sans-serif", paddingBottom: '20px' }}>
@@ -714,7 +648,7 @@ function WomensCollectionContent() {
             <WomensHeroTypewriter />
             <div className="womens-hero-pills-row" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
               <div style={{ padding: '8px 18px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: '4px', fontSize: '10px', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 500, color: '#ffffff' }}>
-                {loading ? 'CURATED TIMEPIECES AVAILABLE' : `${filteredProducts.length} WOMEN'S TIMEPIECES AVAILABLE`}
+                {loading ? 'CURATED TIMEPIECES AVAILABLE' : `${totalCount} WOMEN'S TIMEPIECES AVAILABLE`}
               </div>
             </div>
           </div>
@@ -722,7 +656,7 @@ function WomensCollectionContent() {
           {/* Right Column: Featured Image Card */}
           <div className="womens-hero-img-card">
             <Image 
-              src="/winsor_girl_G.png" 
+              src="/winsor_girl_G.webp" 
               alt="Winsor Women's Collection" 
               fill 
               sizes="(max-width: 900px) 100vw, 500px" 
@@ -948,23 +882,35 @@ function WomensCollectionContent() {
             <button onClick={() => { setSelectedSection('all'); setSelectedGift('all'); setPriceSort('none'); setSearchQuery(''); }} style={{ padding: '10px 24px', background: '#8b6914', color: '#fff', border: 'none', borderRadius: '4px', fontSize: '11px', letterSpacing: '0.15em', textTransform: 'uppercase', cursor: 'pointer' }}>Reset All Filters</button>
           </div>
         ) : (
-          <div className="product-grid">
-            {filteredProducts.map(product => (
-              <ProductCard
-                key={product._id}
-                product={product}
-                convertPrice={convertPrice}
-                addToCart={addToCart}
-                toggleWishlist={toggleWishlist}
-                isWishlisted={Boolean(product._id && wishlist.includes(product._id))}
-                ratingData={product._id ? reviewRatings[product._id] : undefined}
-              />
-            ))}
-          </div>
+          <>
+            <div className="product-grid">
+              {filteredProducts.map((product, idx) => (
+                <ProductCard
+                  key={product._id}
+                  product={product}
+                  convertPrice={convertPrice}
+                  addToCart={addToCart}
+                  toggleWishlist={toggleWishlist}
+                  isWishlisted={Boolean(product._id && wishlist.includes(product._id))}
+                  ratingData={product._id ? reviewRatings[product._id] : undefined}
+                  priority={idx < 4}
+                />
+              ))}
+            </div>
+            <CatalogLoadMoreFooter
+              loadedCount={filteredProducts.length}
+              totalCount={totalCount}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={loadMore}
+              sentinelRef={loadMoreSentinelRef}
+              itemLabel="timepieces"
+            />
+          </>
         )}
 
         {/* Black Moving Marquee Ribbon & VIP Newsletter Card */}
-        <NewsletterCard imageSrc="/winsor_girl_G.png" badgeText="WINSOR LADIES CONCIERGE" />
+        <NewsletterCard imageSrc="/winsor_girl_G.webp" badgeText="WINSOR LADIES CONCIERGE" />
       </div>
     </div>
   );

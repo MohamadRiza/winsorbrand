@@ -2,10 +2,8 @@ import AccessoryDetailsClient from './AccessoryDetailsClient';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import mongoose from 'mongoose';
-import { connectDB } from '@/lib/db';
-import Product from '@/lib/models/Product';
-import Review from '@/lib/models/Review';
 import { isAccessoryProduct } from '@/lib/productUrl';
+import { getCachedProductById, getCachedApprovedReviews } from '@/lib/productPageData';
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://winsorbrand.com';
 
@@ -38,8 +36,7 @@ export async function generateMetadata({
   }
 
   try {
-    await connectDB();
-    const product: any = await Product.findById(id).lean();
+    const product: any = await getCachedProductById(id);
 
     if (!product || product.isActive === false) {
       return {
@@ -155,16 +152,18 @@ export default async function AccessoryProductPage({
   let productJsonLd: any = null;
   let breadcrumbJsonLd: any = null;
   let redirectToWatch = false;
+  let initialProduct: any = null;
+  let initialReviews: any[] | undefined = undefined;
 
   if (id && mongoose.isValidObjectId(id)) {
     try {
-      await connectDB();
-      const product: any = await Product.findById(id).lean();
+      const product: any = await getCachedProductById(id);
 
       if (product && product.isActive !== false) {
         if (!isAccessoryProduct(product)) {
           redirectToWatch = true;
         } else {
+          initialProduct = product;
           const cleanTitle = formatCleanTitle(product.title);
           const canonicalUrl = `${baseUrl}/accessories/${id}`;
 
@@ -190,47 +189,39 @@ export default async function AccessoryProductPage({
 
           let aggregateRating: any = undefined;
           let reviewList: any = undefined;
-          try {
-            const approvedReviews = await Review.find({
-              productId: id,
-              status: 'approved',
-            })
-              .select('rating comment username createdAt')
-              .lean();
+          const approvedReviews = await getCachedApprovedReviews(id);
+          initialReviews = approvedReviews;
 
-            if (approvedReviews && approvedReviews.length > 0) {
-              const sumRating = approvedReviews.reduce(
-                (acc: number, r: any) => acc + (Number(r.rating) || 5),
-                0
-              );
-              const avgRating = (sumRating / approvedReviews.length).toFixed(1);
-              aggregateRating = {
-                '@type': 'AggregateRating',
-                ratingValue: avgRating,
-                reviewCount: approvedReviews.length,
+          if (approvedReviews && approvedReviews.length > 0) {
+            const sumRating = approvedReviews.reduce(
+              (acc: number, r: any) => acc + (Number(r.rating) || 5),
+              0
+            );
+            const avgRating = (sumRating / approvedReviews.length).toFixed(1);
+            aggregateRating = {
+              '@type': 'AggregateRating',
+              ratingValue: avgRating,
+              reviewCount: approvedReviews.length,
+              bestRating: '5',
+              worstRating: '1',
+            };
+            reviewList = approvedReviews.slice(0, 5).map((r: any) => ({
+              '@type': 'Review',
+              author: {
+                '@type': 'Person',
+                name: r.username || 'Verified Client',
+              },
+              datePublished: r.createdAt
+                ? new Date(r.createdAt).toISOString().split('T')[0]
+                : undefined,
+              reviewBody: r.comment || 'Exceptional leather craftsmanship and finish.',
+              reviewRating: {
+                '@type': 'Rating',
+                ratingValue: r.rating || 5,
                 bestRating: '5',
                 worstRating: '1',
-              };
-              reviewList = approvedReviews.slice(0, 5).map((r: any) => ({
-                '@type': 'Review',
-                author: {
-                  '@type': 'Person',
-                  name: r.username || 'Verified Client',
-                },
-                datePublished: r.createdAt
-                  ? new Date(r.createdAt).toISOString().split('T')[0]
-                  : undefined,
-                reviewBody: r.comment || 'Exceptional leather craftsmanship and finish.',
-                reviewRating: {
-                  '@type': 'Rating',
-                  ratingValue: r.rating || 5,
-                  bestRating: '5',
-                  worstRating: '1',
-                },
-              }));
-            }
-          } catch {
-            // Non-blocking reviews fetch
+              },
+            }));
           }
 
           const productDescription = product.description
@@ -365,7 +356,11 @@ export default async function AccessoryProductPage({
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
         />
       )}
-      <AccessoryDetailsClient id={id} />
+      <AccessoryDetailsClient
+        id={id}
+        initialProduct={initialProduct}
+        initialReviews={initialReviews}
+      />
     </>
   );
 }

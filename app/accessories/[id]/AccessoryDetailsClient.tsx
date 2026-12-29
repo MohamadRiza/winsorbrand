@@ -22,6 +22,8 @@ import {
 
 interface AccessoryDetailsClientProps {
   id: string;
+  initialProduct?: IProduct | null;
+  initialReviews?: any[];
 }
 
 const ACCESSORY_CATEGORY_CARDS = [
@@ -92,7 +94,11 @@ function getWatchGender(prod: IProduct): 'Gents' | 'Ladies' | 'Unisex' {
   return 'Gents';
 }
 
-export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientProps) {
+export default function AccessoryDetailsClient({
+  id,
+  initialProduct = null,
+  initialReviews,
+}: AccessoryDetailsClientProps) {
   const { convertPrice } = useCurrency();
   const { addToCart } = useCart();
   const router = useRouter();
@@ -102,15 +108,19 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
   const [showGuestModal, setShowGuestModal] = useState(false);
   const [showBuyNowModal, setShowBuyNowModal] = useState(false);
   const [buyerProfile, setBuyerProfile] = useState<any>(null);
+  const lastProfileLoadRef = useRef<number>(0);
 
-  // Preload buyer profile when signed in & refresh on window focus
+  // Preload buyer profile when signed in (throttled on window focus to avoid redundant API calls)
   useEffect(() => {
     if (!isSignedIn || !user) {
       setBuyerProfile(null);
       return;
     }
 
-    const loadProfile = async () => {
+    const loadProfile = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastProfileLoadRef.current < 60_000) return;
+      lastProfileLoadRef.current = now;
       try {
         const userEmail = user.primaryEmailAddress?.emailAddress || '';
         const params = new URLSearchParams();
@@ -126,10 +136,10 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
       }
     };
 
-    loadProfile();
+    loadProfile(true);
 
     const handleWindowFocus = () => {
-      loadProfile();
+      loadProfile(false);
     };
     window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('storage', handleWindowFocus);
@@ -139,13 +149,22 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
     };
   }, [isSignedIn, user]);
 
-  // API States
-  const [product, setProduct] = useState<IProduct | null>(null);
-  const [loading, setLoading] = useState(true);
+  // API States — hydrated instantly from SSR when available (zero spinner flash!)
+  const hasInitialMatch = Boolean(initialProduct && String(initialProduct._id) === String(id));
+  const initialFirstVariant =
+    hasInitialMatch && initialProduct?.colorVariants && initialProduct.colorVariants.length > 0
+      ? initialProduct.colorVariants[0]
+      : null;
+  const initialPrimaryImg = hasInitialMatch
+    ? initialFirstVariant?.image?.url || initialProduct?.thumbnail?.url || ''
+    : '';
+
+  const [product, setProduct] = useState<IProduct | null>(hasInitialMatch ? initialProduct : null);
+  const [loading, setLoading] = useState(!hasInitialMatch);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedImage, setSelectedImage] = useState<string>('');
-  const [selectedVariant, setSelectedVariant] = useState<ColorVariant | null>(null);
+  const [selectedImage, setSelectedImage] = useState<string>(initialPrimaryImg);
+  const [selectedVariant, setSelectedVariant] = useState<ColorVariant | null>(initialFirstVariant);
   const [activeMediaType, setActiveMediaType] = useState<'image' | 'video'>('image');
 
   // Featured Timepieces (Watch Cross-Sell Suggestions)
@@ -164,7 +183,7 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
   const [deliveryOpen, setDeliveryOpen] = useState(false);
 
   // Reviews States
-  const [reviews, setReviews] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[]>(hasInitialMatch && Array.isArray(initialReviews) ? initialReviews : []);
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'photos' | 1 | 2 | 3 | 4 | 5>('all');
   const [visibleReviewsCount, setVisibleReviewsCount] = useState<number>(5);
@@ -300,8 +319,12 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
     scrollToPairing(nextIdx);
   };
 
-  // Fetch accessory product data on mount/id change
+  // Fetch accessory product data only if SSR did not already hydrate this exact ID
+  const hydratedProductIdRef = useRef<string | null>(hasInitialMatch ? id : null);
   useEffect(() => {
+    if (hydratedProductIdRef.current === id && product && String(product._id) === String(id)) {
+      return;
+    }
     let cancelled = false;
     async function loadProduct() {
       try {
@@ -318,6 +341,7 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
             }
             if (cancelled) return;
             setProduct(prod);
+            hydratedProductIdRef.current = id;
             setSelectedImage(prod.thumbnail?.url || '');
             if (prod.colorVariants && prod.colorVariants.length > 0) {
               setSelectedVariant(prod.colorVariants[0]);
@@ -348,7 +372,13 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
     };
   }, [id, router]);
 
+  const hydratedReviewsIdRef = useRef<string | null>(
+    hasInitialMatch && Array.isArray(initialReviews) ? id : null
+  );
   useEffect(() => {
+    if (hydratedReviewsIdRef.current === id) {
+      return;
+    }
     async function loadReviews() {
       try {
         setLoadingReviews(true);
@@ -360,6 +390,7 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
         const data = await res.json();
         if (data.success) {
           setReviews(data.data || []);
+          hydratedReviewsIdRef.current = id;
         }
       } catch (err) {
         console.error('Failed to load reviews:', err);
@@ -460,32 +491,27 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
     }
   };
 
-  // Fetch complementary watches for "Featured Timepieces"
+  // Fetch ONLY 4 lightweight complementary watches for "Featured Timepieces" (never load 100+ items!)
   useEffect(() => {
     if (!product) return;
     const currentProduct = product;
+    let cancelled = false;
     async function loadWatchSuggestions() {
       try {
-        const res = await fetch('/api/products');
+        const currentAudience = getAccessoryAudience(currentProduct);
+        const params = new URLSearchParams({
+          type: 'watch',
+          fields: 'card',
+          limit: '4',
+        });
+        if (currentProduct._id) params.set('exclude', currentProduct._id);
+        if (currentAudience === 'Gents' || currentAudience === 'Ladies') {
+          params.set('preferGender', currentAudience.toLowerCase());
+        }
+        const res = await fetch(`/api/products?${params.toString()}`);
         const data = await res.json();
-        if (data.success && data.data) {
-          const allProd: IProduct[] = data.data;
-          // Strictly watches for "Featured Timepieces"
-          const onlyWatches = allProd.filter(
-            (p) => p._id !== currentProduct._id && !isAccessoryProduct(p)
-          );
-
-          const currentAudience = getAccessoryAudience(currentProduct);
-          const matchingAudience =
-            currentAudience === 'Unisex'
-              ? onlyWatches
-              : onlyWatches.filter((w) => getWatchGender(w) === currentAudience);
-          const otherWatches =
-            currentAudience === 'Unisex'
-              ? []
-              : onlyWatches.filter((w) => getWatchGender(w) !== currentAudience);
-
-          const combined = [...matchingAudience, ...otherWatches].slice(0, 4);
+        if (!cancelled && data.success && Array.isArray(data.data)) {
+          const combined: IProduct[] = data.data.slice(0, 4);
           setWatchSuggestions(combined);
 
           const ids = combined.map((p) => p._id).filter(Boolean).join(',');
@@ -494,7 +520,7 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
               const rRes = await fetch(`/api/reviews/ratings?ids=${ids}`);
               if (rRes.ok) {
                 const rData = await rRes.json();
-                if (rData.success && rData.data) {
+                if (!cancelled && rData.success && rData.data) {
                   setSuggestionRatings(rData.data);
                 }
               }
@@ -508,6 +534,9 @@ export default function AccessoryDetailsClient({ id }: AccessoryDetailsClientPro
       }
     }
     loadWatchSuggestions();
+    return () => {
+      cancelled = true;
+    };
   }, [product]);
 
   // Track Meta Pixel ViewContent once per loaded accessory

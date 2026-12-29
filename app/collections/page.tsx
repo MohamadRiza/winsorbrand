@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCurrency } from '@/app/context/CurrencyContext';
@@ -70,6 +70,35 @@ export default function CollectionsPage() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [isFilmModalOpen, setIsFilmModalOpen] = useState(false);
+  const heroSectionRef = useRef<HTMLElement | null>(null);
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+  const isHeroVisibleRef = useRef(true);
+
+  useEffect(() => {
+    const v = heroVideoRef.current;
+    if (v) v.muted = isMuted;
+  }, [isMuted]);
+
+  useEffect(() => {
+    const section = heroSectionRef.current;
+    if (!section || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries[0]?.isIntersecting ?? true;
+        isHeroVisibleRef.current = visible;
+        const v = heroVideoRef.current;
+        if (!v) return;
+        if (!visible || isFilmModalOpen) {
+          v.pause();
+        } else {
+          v.play().catch(() => {});
+        }
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [isFilmModalOpen, currentSlide]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -94,7 +123,8 @@ export default function CollectionsPage() {
   const SLIDES = useMemo(() => [
     {
       type: 'video',
-      videoUrl: '/watch_smoke_vid.webm',
+      videoUrl: '/watch_smoke_vid.mp4',
+      posterUrl: '/watch_smoke_poster.webp',
       tag: 'BUILT FOR MOMENTS THAT MATTER',
       titleL1: 'Timeless Craft.',
       titleL2: 'Modern Legacy.',
@@ -105,7 +135,7 @@ export default function CollectionsPage() {
     },
     {
       type: 'image',
-      imageUrl: '/winsor_girl_G.png',
+      imageUrl: '/winsor_girl_G.webp',
       tag: 'ELEGANCE & GRACE',
       titleL1: 'Timeless Beauty.',
       titleL2: 'Complements Every You.',
@@ -116,7 +146,7 @@ export default function CollectionsPage() {
     },
     {
       type: 'image',
-      imageUrl: '/winsor_man.png',
+      imageUrl: '/winsor_man.webp',
       tag: 'BOLD & DISTINGUISHED',
       titleL1: 'Engineered For',
       titleL2: 'Those Who Never Settle.',
@@ -128,7 +158,9 @@ export default function CollectionsPage() {
   ], []);
 
   // Filter States
+  const PAGE_SIZE = 50;
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedGender, setSelectedGender] = useState<'all' | 'gents' | 'ladies' | 'gifts'>('all');
   const [selectedSection, setSelectedSection] = useState<CollectionSection | 'all'>('all');
   const [selectedGift, setSelectedGift] = useState<string | 'all'>('all');
@@ -140,62 +172,37 @@ export default function CollectionsPage() {
   // Mobile Filters Toggle State
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
-  // API States
+  // API & 50-by-50 Pagination States
   const [products, setProducts] = useState<IProduct[]>([]);
   const [giftCategories, setGiftCategories] = useState<IGiftCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewRatings, setReviewRatings] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
 
-  // Fetch products and categories on mount
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const requestGenRef = useRef(0);
+  const isLoadingMoreRef = useRef(false);
+  const fetchedRatingIdsRef = useRef<Set<string>>(new Set());
+
+  // Debounce search query so typing never spams server requests
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        const [prodRes, catRes] = await Promise.all([
-          fetch('/api/products'),
-          fetch('/api/gift-categories'),
-        ]);
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 260);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
-        let prodData: any = { success: false };
-        let catData: any = { success: false };
+  // Fetch gift categories & local wishlist once on mount
+  useEffect(() => {
+    fetch('/api/gift-categories')
+      .then((res) => (res.ok && res.headers.get('content-type')?.includes('application/json') ? res.json() : { success: false }))
+      .then((catData) => {
+        if (catData.success) setGiftCategories(catData.data || []);
+      })
+      .catch(() => {});
 
-        try {
-          if (prodRes.ok && prodRes.headers.get('content-type')?.includes('application/json')) {
-            prodData = await prodRes.json();
-          }
-        } catch (e) {
-          console.warn('Failed to parse products response:', e);
-        }
-
-        try {
-          if (catRes.ok && catRes.headers.get('content-type')?.includes('application/json')) {
-            catData = await catRes.json();
-          }
-        } catch (e) {
-          console.warn('Failed to parse categories response:', e);
-        }
-
-        if (prodData.success) {
-          setProducts(prodData.data || []);
-        } else {
-          throw new Error(prodData.error || 'Failed to fetch products');
-        }
-
-        if (catData.success) {
-          setGiftCategories(catData.data || []);
-        } else {
-          throw new Error(catData.error || 'Failed to fetch categories');
-        }
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Something went wrong');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
-
-    // Read local wishlist safely on mount
     const savedWishlist = localStorage.getItem('winsor_wishlist');
     if (savedWishlist) {
       try {
@@ -206,14 +213,151 @@ export default function CollectionsPage() {
     }
   }, []);
 
-  // Fetch review ratings once products are loaded
+  const buildProductsUrl = useCallback(
+    (pageNum: number) => {
+      const params = new URLSearchParams();
+      params.set('type', 'watch');
+      params.set('fields', 'card');
+      params.set('page', String(pageNum));
+      params.set('limit', String(PAGE_SIZE));
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (selectedGender !== 'all') params.set('gender', selectedGender);
+      if (selectedSection !== 'all') params.set('section', selectedSection);
+      if (selectedGift !== 'all') params.set('gift', selectedGift);
+      if (priceSort !== 'none') params.set('sort', priceSort);
+      return `/api/products?${params.toString()}`;
+    },
+    [debouncedSearch, selectedGender, selectedSection, selectedGift, priceSort]
+  );
+
+  // Fetch Page 1 (first 50 watches) whenever filters or sort change
+  useEffect(() => {
+    const gen = ++requestGenRef.current;
+    isLoadingMoreRef.current = false;
+
+    async function loadFirstPage() {
+      try {
+        setLoading(true);
+        setError(null);
+        const res = await fetch(buildProductsUrl(1));
+        let prodData: any = { success: false };
+        if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+          prodData = await res.json();
+        }
+        if (gen !== requestGenRef.current) return;
+
+        if (prodData.success) {
+          const list: IProduct[] = prodData.data || [];
+          const total = prodData.pagination?.total ?? list.length;
+          setProducts(list);
+          setCurrentPage(1);
+          setTotalProducts(total);
+          setHasMore(Boolean(prodData.pagination?.hasMore));
+        } else {
+          throw new Error(prodData.error || 'Failed to fetch products');
+        }
+      } catch (err: unknown) {
+        if (gen === requestGenRef.current) {
+          setError(err instanceof Error ? err.message : 'Something went wrong');
+        }
+      } finally {
+        if (gen === requestGenRef.current) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadFirstPage();
+  }, [buildProductsUrl]);
+
+  // Load next 50 watches when scrolling near the end
+  const loadMoreProducts = useCallback(async () => {
+    if (isLoadingMoreRef.current || !hasMore || loading) return;
+    isLoadingMoreRef.current = true;
+    setLoadingMore(true);
+    const gen = requestGenRef.current;
+    const nextPage = currentPage + 1;
+
+    try {
+      const res = await fetch(buildProductsUrl(nextPage));
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
+      const prodData = await res.json();
+      if (gen !== requestGenRef.current) return;
+
+      if (prodData.success) {
+        const incoming: IProduct[] = prodData.data || [];
+        setProducts((prev) => {
+          const seen = new Set(prev.map((p) => p._id));
+          const uniqueNew = incoming.filter((p) => p._id && !seen.has(p._id));
+          return [...prev, ...uniqueNew];
+        });
+        setCurrentPage(nextPage);
+        if (typeof prodData.pagination?.total === 'number') {
+          setTotalProducts(prodData.pagination.total);
+        }
+        setHasMore(Boolean(prodData.pagination?.hasMore) && incoming.length > 0);
+      }
+    } catch (err) {
+      console.warn('Failed to load next batch of timepieces:', err);
+    } finally {
+      if (gen === requestGenRef.current) {
+        setLoadingMore(false);
+      }
+      isLoadingMoreRef.current = false;
+    }
+  }, [hasMore, loading, currentPage, buildProductsUrl]);
+
+  // Trigger 50-by-50 fetch automatically as the customer scrolls near (or fast-scrolls past) bottom of grid
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || !hasMore || loading) return;
+
+    const checkPosition = () => {
+      const rect = sentinel.getBoundingClientRect();
+      if (rect.top <= window.innerHeight + 700) {
+        loadMoreProducts();
+      }
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]?.isIntersecting) {
+            loadMoreProducts();
+          }
+        },
+        { rootMargin: '700px 0px' }
+      );
+      observer.observe(sentinel);
+    }
+
+    window.addEventListener('scroll', checkPosition, { passive: true });
+    checkPosition();
+
+    return () => {
+      if (observer) observer.disconnect();
+      window.removeEventListener('scroll', checkPosition);
+    };
+  }, [hasMore, loading, loadMoreProducts]);
+
+  // Incrementally fetch review ratings ONLY for newly loaded product IDs
   useEffect(() => {
     if (products.length === 0) return;
-    const ids = products.map(p => p._id).filter(Boolean).join(',');
-    fetch(`/api/reviews/ratings?ids=${ids}`)
-      .then(r => (r.ok && r.headers.get('content-type')?.includes('application/json') ? r.json() : { success: false, data: {} }))
-      .then(data => { if (data.success) setReviewRatings(data.data || {}); })
-      .catch(() => { });
+    const missingIds = products
+      .map((p) => p._id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0 && !fetchedRatingIdsRef.current.has(id));
+    if (missingIds.length === 0) return;
+
+    missingIds.forEach((id) => fetchedRatingIdsRef.current.add(id));
+    fetch(`/api/reviews/ratings?ids=${missingIds.join(',')}`)
+      .then((r) => (r.ok && r.headers.get('content-type')?.includes('application/json') ? r.json() : { success: false, data: {} }))
+      .then((data) => {
+        if (data.success && data.data) {
+          setReviewRatings((prev) => ({ ...prev, ...data.data }));
+        }
+      })
+      .catch(() => {});
   }, [products]);
 
   // Helper to determine product gender (Gents / Ladies / Unisex)
@@ -281,66 +425,22 @@ export default function CollectionsPage() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo (Watch Collections only — excludes accessories)
-  const filteredProducts = useMemo(() => {
-    let result = products.filter(
-      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
-    );
-
-    // 1. Text Search Filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        p => p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)
-      );
-    }
-
-    // 2. Gender/Gifts Filter
-    if (selectedGender !== 'all') {
-      result = result.filter(p => {
-        if (selectedGender === 'gifts') {
-          return Array.isArray(p.giftCategories) && p.giftCategories.length > 0;
-        }
-        const gender = getProductGender(p).toLowerCase();
-        if (selectedGender === 'gents') return gender === 'gents' || gender === 'unisex';
-        if (selectedGender === 'ladies') return gender === 'ladies' || gender === 'unisex';
-        return true;
-      });
-    }
-
-    // 3. Collection Section Filter
-    if (selectedSection !== 'all') {
-      result = result.filter(p => p.collectionSections?.includes(selectedSection));
-    }
-
-    // 4. Gift Category Filter
-    if (selectedGift !== 'all') {
-      result = result.filter(p => p.giftCategories?.includes(selectedGift));
-    }
-
-    // 5. Price Sorting
-    if (priceSort === 'low-to-high') {
-      result.sort((a, b) => a.price - b.price);
-    } else if (priceSort === 'high-to-low') {
-      result.sort((a, b) => b.price - a.price);
-    }
-
-    return result;
-  }, [products, searchQuery, selectedGender, selectedSection, selectedGift, priceSort]);
+  // Products are already filtered, sorted & paginated 50-by-50 on the server
+  const filteredProducts = products;
 
   // Track debounced Meta Pixel Search event on Collections search input
   const lastTrackedSearchRef = useRef('');
   useEffect(() => {
-    const q = searchQuery.trim();
+    const q = debouncedSearch;
     if (q.length < 2) return;
     const timer = setTimeout(() => {
       const normalized = q.toLowerCase();
       if (lastTrackedSearchRef.current === normalized) return;
       lastTrackedSearchRef.current = normalized;
-      trackSearch(q, filteredProducts.length);
-    }, 800);
+      trackSearch(q, totalProducts || filteredProducts.length);
+    }, 550);
     return () => clearTimeout(timer);
-  }, [searchQuery, filteredProducts.length]);
+  }, [debouncedSearch, totalProducts, filteredProducts.length]);
 
   // Reset all filters
   const resetFilters = () => {
@@ -1628,7 +1728,7 @@ export default function CollectionsPage() {
 
       <div className="col-container">
         {/* HERO BANNER SECTION */}
-        <section className="collections-hero-banner">
+        <section ref={heroSectionRef} className="collections-hero-banner">
           {/* Active Slide content */}
           <div className="hero-banner-content">
             <span className="hero-banner-tag">{SLIDES[currentSlide].tag}</span>
@@ -1660,11 +1760,14 @@ export default function CollectionsPage() {
             <div className="hero-banner-watch-bg" />
             {SLIDES[currentSlide].type === 'video' ? (
               <video
+                ref={heroVideoRef}
                 key={`hero-video-${currentSlide}-${SLIDES[currentSlide].videoUrl}`}
                 src={SLIDES[currentSlide].videoUrl}
+                poster={(SLIDES[currentSlide] as any).posterUrl}
                 autoPlay
                 playsInline
                 muted={isMuted}
+                preload="metadata"
                 onEnded={nextSlide}
                 className="hero-banner-watch-img hero-banner-media-active"
                 style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center center' }}
@@ -1672,7 +1775,7 @@ export default function CollectionsPage() {
             ) : (
               <Image
                 key={`hero-img-${currentSlide}-${SLIDES[currentSlide].imageUrl}`}
-                src={SLIDES[currentSlide].imageUrl || '/winsor_girl_G.png'}
+                src={SLIDES[currentSlide].imageUrl || '/winsor_girl_G.webp'}
                 alt="Winsor Collection Slide"
                 fill
                 priority
@@ -1794,10 +1897,12 @@ export default function CollectionsPage() {
                 {/* Video Player */}
                 <div style={{ position: 'relative', width: '100%', aspectRatio: '16 / 9', backgroundColor: '#000000' }}>
                   <video
-                    src="/watch_smoke_vid.webm"
+                    src="/watch_smoke_vid.mp4"
+                    poster="/watch_smoke_poster.webp"
                     controls
                     autoPlay
                     playsInline
+                    preload="auto"
                     style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                   />
                 </div>
@@ -1909,14 +2014,12 @@ export default function CollectionsPage() {
             >
               <div className="gender-card-img-wrapper">
                 <Image
-                  src="/winsor_man.png"
+                  src="/winsor_man.webp"
                   alt="Gents"
                   fill
                   sizes="(max-width: 768px) 50vw, 350px"
                   style={{ objectFit: 'cover', objectPosition: 'center 15%' }}
                   className="gender-card-img"
-                  priority
-                  unoptimized
                 />
               </div>
               <div className="gender-header-overlay" />
@@ -1937,14 +2040,12 @@ export default function CollectionsPage() {
             >
               <div className="gender-card-img-wrapper">
                 <Image
-                  src="/winsor_girl_G.png"
+                  src="/winsor_girl_G.webp"
                   alt="Ladies"
                   fill
                   sizes="(max-width: 768px) 50vw, 350px"
                   style={{ objectFit: 'cover', objectPosition: 'center 10%' }}
                   className="gender-card-img"
-                  priority
-                  unoptimized
                 />
               </div>
               <div className="gender-header-overlay" />
@@ -1965,14 +2066,12 @@ export default function CollectionsPage() {
             >
               <div className="gender-card-img-wrapper">
                 <Image
-                  src="/graduation_gift.png"
+                  src="/graduation_gift.webp"
                   alt="Gifts"
                   fill
                   sizes="(max-width: 768px) 50vw, 350px"
                   style={{ objectFit: 'cover', objectPosition: 'center center' }}
                   className="gender-card-img"
-                  priority
-                  unoptimized
                 />
               </div>
               <div className="gender-header-overlay" />
@@ -2208,7 +2307,10 @@ export default function CollectionsPage() {
 
             {/* Results Count */}
             <span style={{ fontSize: '12px', color: 'rgba(20, 20, 20, 0.5)', letterSpacing: '0.02em', marginLeft: '10px' }} className="hidden md:inline">
-              {!loading && `${filteredProducts.length} Timepiece${filteredProducts.length === 1 ? '' : 's'} shown`}
+              {!loading &&
+                (totalProducts > filteredProducts.length
+                  ? `Showing ${filteredProducts.length} of ${totalProducts} Timepieces`
+                  : `${totalProducts || filteredProducts.length} Timepiece${(totalProducts || filteredProducts.length) === 1 ? '' : 's'} shown`)}
             </span>
 
             {/* Reset button */}
@@ -2230,42 +2332,42 @@ export default function CollectionsPage() {
                 </button>
               </div>
             ) : (
-              <div className="product-grid">
-                {filteredProducts.map(product => {
-                  const gender = getProductGender(product);
-                  const isSoldOut = product.isSoldOut;
-                  const isFav = product._id ? wishlist.includes(product._id) : false;
-                  const ratingData = product._id ? reviewRatings[product._id] : undefined;
-                  const avgRating = ratingData?.averageRating || 0;
-                  const reviewCount = ratingData?.reviewCount || 0;
+              <>
+                <div className="product-grid">
+                  {filteredProducts.map((product, idx) => {
+                    const isSoldOut = product.isSoldOut;
+                    const isFav = product._id ? wishlist.includes(product._id) : false;
+                    const ratingData = product._id ? reviewRatings[product._id] : undefined;
+                    const avgRating = ratingData?.averageRating || 0;
+                    const reviewCount = ratingData?.reviewCount || 0;
 
-                  return (
-                    <div key={product._id} className="watch-card-container">
-                      {/* Image block inside a click Link */}
-                      <Link href={`/collections/${product._id}`} className="watch-img-container">
-                        {isSoldOut ? (
-                          <span className="watch-card-badge sold-out">Sold Out</span>
-                        ) : product.stickerEnabled && product.stickerText ? (
-                          <span className="watch-card-badge">{product.stickerText}</span>
-                        ) : product.collectionSections?.includes('new') ? (
-                          <span className="watch-card-badge">NEW</span>
-                        ) : product.collectionSections?.includes('bestsellers') ? (
-                          <span className="watch-card-badge">BEST SELLER</span>
-                        ) : product.collectionSections?.includes('limited') ? (
-                          <span className="watch-card-badge">LIMITED</span>
-                        ) : null}
+                    return (
+                      <div key={product._id} className="watch-card-container">
+                        {/* Image block inside a click Link */}
+                        <Link href={`/collections/${product._id}`} className="watch-img-container">
+                          {isSoldOut ? (
+                            <span className="watch-card-badge sold-out">Sold Out</span>
+                          ) : product.stickerEnabled && product.stickerText ? (
+                            <span className="watch-card-badge">{product.stickerText}</span>
+                          ) : product.collectionSections?.includes('new') ? (
+                            <span className="watch-card-badge">NEW</span>
+                          ) : product.collectionSections?.includes('bestsellers') ? (
+                            <span className="watch-card-badge">BEST SELLER</span>
+                          ) : product.collectionSections?.includes('limited') ? (
+                            <span className="watch-card-badge">LIMITED</span>
+                          ) : null}
 
-                        {product.thumbnail?.url && (
-                          <Image
-                            src={product.thumbnail.url}
-                            alt={product.title}
-                            fill
-                            className="watch-card-image"
-                            sizes="(max-width: 480px) 50vw, (max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
-                            priority
-                          />
-                        )}
-                      </Link>
+                          {product.thumbnail?.url && (
+                            <Image
+                              src={product.thumbnail.url}
+                              alt={product.title}
+                              fill
+                              className="watch-card-image"
+                              sizes="(max-width: 480px) 50vw, (max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
+                              priority={idx < 4}
+                            />
+                          )}
+                        </Link>
 
                       {/* Info & CTA details */}
                       <div className="watch-card-info">
@@ -2343,10 +2445,63 @@ export default function CollectionsPage() {
                           </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* 50-by-50 Infinite Scroll Sentinel & Load More Fallback */}
+                {hasMore && (
+                  <div
+                    ref={loadMoreSentinelRef}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '34px 16px 12px',
+                      gap: '12px',
+                    }}
+                  >
+                    {loadingMore ? (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontSize: '12px', letterSpacing: '0.12em', textTransform: 'uppercase', color: '#8B6914', fontWeight: 600 }}>
+                        <span
+                          style={{
+                            width: '16px',
+                            height: '16px',
+                            borderRadius: '50%',
+                            border: '2px solid rgba(139,105,20,0.25)',
+                            borderTopColor: '#8B6914',
+                            display: 'inline-block',
+                            animation: 'spin 0.8s linear infinite',
+                          }}
+                        />
+                        Loading next timepieces…
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={loadMoreProducts}
+                        style={{
+                          background: '#FFFFFF',
+                          border: '1px solid rgba(139, 105, 20, 0.35)',
+                          color: '#8B6914',
+                          padding: '11px 28px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          letterSpacing: '0.16em',
+                          textTransform: 'uppercase',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Load More ({Math.max(0, totalProducts - filteredProducts.length)} remaining)
+                      </button>
+                    )}
+                    <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+                  </div>
+                )}
+              </>
             )}
           </div>
 

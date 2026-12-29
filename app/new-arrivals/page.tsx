@@ -13,9 +13,11 @@ import ProductCardSkeletonGrid from '@/components/ProductCardSkeletonGrid';
 import WinsorLoader from '@/components/WinsorLoader';
 import { showWishlistToast } from '@/components/WinsorToaster';
 import NewArrivalsHeroTypewriter from './NewArrivalsHeroTypewriter';
+import { usePaginatedProducts } from '@/lib/usePaginatedProducts';
+import CatalogLoadMoreFooter from '@/components/CatalogLoadMoreFooter';
 
 const getWatchImageUrl = (p: IProduct): string => {
-  if (!p) return '/winsor_man.png';
+  if (!p) return '/winsor_man.webp';
   if (p.thumbnail?.url) return p.thumbnail.url;
   if (typeof p.thumbnail === 'string' && p.thumbnail) return p.thumbnail;
   if (Array.isArray((p as any).images) && (p as any).images.length > 0) {
@@ -32,7 +34,7 @@ const getWatchImageUrl = (p: IProduct): string => {
       if (vImg0?.url) return vImg0.url;
     }
   }
-  return '/winsor_man.png';
+  return '/winsor_man.webp';
 };
 
 function NewArrivalsContent() {
@@ -46,46 +48,32 @@ function NewArrivalsContent() {
   const [priceSort, setPriceSort] = useState<'none' | 'low-to-high' | 'high-to-low'>('none');
   const [wishlist, setWishlist] = useState<string[]>([]);
 
-  // API States
-  const [products, setProducts] = useState<IProduct[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reviewRatings, setReviewRatings] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
+  // API States — 50-by-50 server-paginated infinite scroll
+  const {
+    products,
+    loading,
+    loadingMore,
+    error,
+    hasMore,
+    totalCount,
+    reviewRatings,
+    loadMore,
+    loadMoreSentinelRef,
+  } = usePaginatedProducts({
+    type: 'watch',
+    section: selectedSection,
+    sectionMode: 'fuzzy',
+    search: searchQuery,
+    sort: priceSort,
+    pageSize: 50,
+  });
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        setLoading(true);
-        const res = await fetch('/api/products');
-        const prodData = await res.json();
-
-        if (prodData.success) {
-          setProducts(prodData.data || []);
-        } else {
-          setError(prodData.error || 'Failed to fetch products');
-        }
-      } catch (err: any) {
-        setError(err.message || 'An error occurred');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadData();
-
     const savedWishlist = localStorage.getItem('winsor_wishlist');
     if (savedWishlist) {
       try { setWishlist(JSON.parse(savedWishlist)); } catch (e) {}
     }
   }, []);
-
-  useEffect(() => {
-    if (products.length === 0) return;
-    const ids = products.map(p => p._id).filter(Boolean).join(',');
-    fetch(`/api/reviews/ratings?ids=${ids}`)
-      .then(r => r.json())
-      .then(data => { if (data.success) setReviewRatings(data.data || {}); })
-      .catch(() => {});
-  }, [products]);
 
   const toggleWishlist = (productId: string) => {
     const prod = products.find(p => p._id === productId);
@@ -102,52 +90,7 @@ function NewArrivalsContent() {
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
   };
 
-  // Filtered Products Memo (New Arrivals watches focus, excludes accessories)
-  const filteredProducts = useMemo(() => {
-    let result = products.filter(
-      p => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories')
-    );
-
-    // 1. Text Search Filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        p => p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)
-      );
-    }
-
-    // 2. Collection Section Filter (Defaults to 'new' or newest arrivals)
-    if (selectedSection !== 'all') {
-      result = result.filter(p => {
-        if (p.collectionSections?.includes(selectedSection)) return true;
-        const titleLower = p.title.toLowerCase();
-        const descLower = (p.description || '').toLowerCase();
-        if (selectedSection === 'new') {
-          return (p as any).isNewArrival || p.collectionSections?.includes('new') || titleLower.includes('new') || titleLower.includes('2026') || titleLower.includes('latest');
-        }
-        if (selectedSection === 'sports') {
-          return p.collectionSections?.includes('sports') || titleLower.includes('sport') || descLower.includes('sport');
-        }
-        if (selectedSection === 'luxury') {
-          return p.collectionSections?.includes('luxury') || titleLower.includes('executive') || titleLower.includes('luxury') || descLower.includes('luxury');
-        }
-        if (selectedSection === 'limited') {
-          return p.collectionSections?.includes('limited') || titleLower.includes('limited') || titleLower.includes('reserve') || titleLower.includes('edition');
-        }
-        return false;
-      });
-    }
-    // When selectedSection === 'all', all products are displayed without section exclusion
-
-    // 3. Price Sorting
-    if (priceSort === 'low-to-high') {
-      result.sort((a, b) => a.price - b.price);
-    } else if (priceSort === 'high-to-low') {
-      result.sort((a, b) => b.price - a.price);
-    }
-
-    return result;
-  }, [products, searchQuery, selectedSection, priceSort]);
+  const filteredProducts = products;
 
   return (
     <div style={{ backgroundColor: '#ffffff', color: '#141414', minHeight: '100vh', fontFamily: "'Jost', sans-serif", paddingBottom: '20px' }}>
@@ -613,7 +556,7 @@ function NewArrivalsContent() {
             <NewArrivalsHeroTypewriter />
             <div className="new-hero-pills-row" style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
               <div style={{ padding: '8px 18px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: '4px', fontSize: '10px', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 500, color: '#ffffff' }}>
-                {loading ? 'CURATED TIMEPIECES AVAILABLE' : `${filteredProducts.length} NEW TIMEPIECES AVAILABLE`}
+                {loading ? 'CURATED TIMEPIECES AVAILABLE' : `${totalCount} NEW TIMEPIECES AVAILABLE`}
               </div>
             </div>
           </div>
@@ -858,19 +801,31 @@ function NewArrivalsContent() {
             </button>
           </div>
         ) : (
-          <div className="product-grid">
-            {filteredProducts.map((p) => (
-              <ProductCard
-                key={p._id}
-                product={p}
-                convertPrice={convertPrice}
-                addToCart={addToCart}
-                toggleWishlist={toggleWishlist}
-                isWishlisted={Boolean(p._id && wishlist.includes(p._id))}
-                ratingData={p._id ? reviewRatings[p._id] : undefined}
-              />
-            ))}
-          </div>
+          <>
+            <div className="product-grid">
+              {filteredProducts.map((p, idx) => (
+                <ProductCard
+                  key={p._id}
+                  product={p}
+                  convertPrice={convertPrice}
+                  addToCart={addToCart}
+                  toggleWishlist={toggleWishlist}
+                  isWishlisted={Boolean(p._id && wishlist.includes(p._id))}
+                  ratingData={p._id ? reviewRatings[p._id] : undefined}
+                  priority={idx < 4}
+                />
+              ))}
+            </div>
+            <CatalogLoadMoreFooter
+              loadedCount={filteredProducts.length}
+              totalCount={totalCount}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              onLoadMore={loadMore}
+              sentinelRef={loadMoreSentinelRef}
+              itemLabel="timepieces"
+            />
+          </>
         )}
 
       </main>

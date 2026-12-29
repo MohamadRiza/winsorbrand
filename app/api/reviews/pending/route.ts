@@ -16,20 +16,27 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // 1. Fetch ALL delivered orders for this user (no date restriction here — we check per-order below)
-    const orders = await Order.find({ clerkId: userId, status: 'delivered' }).sort({ createdAt: -1 });
+    // 1. Fetch delivered orders and existing reviews in 2 batch queries (eliminates N+1 query loop)
+    const [orders, existingReviews] = await Promise.all([
+      Order.find({ clerkId: userId, status: 'delivered' }).sort({ createdAt: -1 }).lean(),
+      Review.find({ userId }).select('productId orderId').lean(),
+    ]);
+
+    const reviewedKeys = new Set<string>(
+      existingReviews.map((r: any) => `${String(r.orderId)}::${String(r.productId)}`)
+    );
 
     const now = new Date();
     const REVIEW_WINDOW_DAYS = 90; // Generous 90-day window from delivery date
     const pendingReviews: any[] = [];
 
     // 2. Iterate orders and check which items can still be reviewed
-    for (const order of orders) {
+    for (const order of orders as any[]) {
       // Use deliveredAt if set, otherwise fall back to updatedAt (for legacy orders already marked delivered)
       // This ensures orders marked delivered before this fix still appear for review
-      const deliveryDate = (order as any).deliveredAt
-        ? new Date((order as any).deliveredAt)
-        : new Date((order as any).updatedAt || order.createdAt!);
+      const deliveryDate = order.deliveredAt
+        ? new Date(order.deliveredAt)
+        : new Date(order.updatedAt || order.createdAt!);
 
       const diffMs = now.getTime() - deliveryDate.getTime();
       const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
@@ -38,19 +45,13 @@ export async function GET(req: NextRequest) {
       // Skip orders past the review window
       if (diffDays > REVIEW_WINDOW_DAYS) continue;
 
-      for (const item of order.items) {
-        // Check if user already reviewed this item in this order
-        const alreadyReviewed = await Review.findOne({
-          userId,
-          productId: item.productId,
-          orderId: order.orderRef,
-        });
-
-        if (!alreadyReviewed) {
+      for (const item of order.items || []) {
+        const key = `${String(order.orderRef)}::${String(item.productId)}`;
+        if (!reviewedKeys.has(key)) {
           pendingReviews.push({
             orderId: order.orderRef,
             orderDate: order.createdAt,
-            deliveredAt: (order as any).deliveredAt || (order as any).updatedAt || order.createdAt,
+            deliveredAt: order.deliveredAt || order.updatedAt || order.createdAt,
             productId: item.productId,
             productTitle: item.productTitle,
             productModelNo: item.productModelNo,

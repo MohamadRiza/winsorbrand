@@ -2,10 +2,8 @@ import ProductDetailsClient from './ProductDetailsClient';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import mongoose from 'mongoose';
-import { connectDB } from '@/lib/db';
-import Product from '@/lib/models/Product';
-import Review from '@/lib/models/Review';
 import { isAccessoryProduct } from '@/lib/productUrl';
+import { getCachedProductById, getCachedApprovedReviews } from '@/lib/productPageData';
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://winsorbrand.com';
 
@@ -38,8 +36,7 @@ export async function generateMetadata({
   }
 
   try {
-    await connectDB();
-    const product: any = await Product.findById(id).lean();
+    const product: any = await getCachedProductById(id);
 
     if (!product || product.isActive === false) {
       return {
@@ -158,187 +155,185 @@ export default async function ProductPage({
   let productJsonLd: any = null;
   let breadcrumbJsonLd: any = null;
   let redirectToAccessory = false;
+  let initialProduct: any = null;
+  let initialReviews: any[] | undefined = undefined;
 
   if (id && mongoose.isValidObjectId(id)) {
     try {
-      await connectDB();
-      const product: any = await Product.findById(id).lean();
+      const product: any = await getCachedProductById(id);
 
       if (product && product.isActive !== false) {
         if (isAccessoryProduct(product)) {
           redirectToAccessory = true;
-        }
-        const isAccessory = isAccessoryProduct(product);
-        const cleanTitle = formatCleanTitle(product.title);
-        const canonicalUrl = `${baseUrl}/collections/${id}`;
+        } else {
+          initialProduct = product;
+          const cleanTitle = formatCleanTitle(product.title);
+          const canonicalUrl = `${baseUrl}/collections/${id}`;
 
-        // Collect all images for Google Product search carousel
-        const imageSet = new Set<string>();
-        if (product.thumbnail?.url) imageSet.add(product.thumbnail.url);
-        if (Array.isArray(product.images)) {
-          product.images.forEach((img: any) => {
-            if (img?.url) imageSet.add(img.url);
-          });
-        }
-        if (Array.isArray(product.colorVariants)) {
-          product.colorVariants.forEach((v: any) => {
-            if (v?.image?.url) imageSet.add(v.image.url);
-          });
-        }
+          // Collect all images for Google Product search carousel
+          const imageSet = new Set<string>();
+          if (product.thumbnail?.url) imageSet.add(product.thumbnail.url);
+          if (Array.isArray(product.images)) {
+            product.images.forEach((img: any) => {
+              if (img?.url) imageSet.add(img.url);
+            });
+          }
+          if (Array.isArray(product.colorVariants)) {
+            product.colorVariants.forEach((v: any) => {
+              if (v?.image?.url) imageSet.add(v.image.url);
+            });
+          }
 
-        const fullImages = Array.from(imageSet).map((url) =>
-          url.startsWith('http') ? url : `${baseUrl}${url}`
-        );
-        if (fullImages.length === 0) {
-          fullImages.push(`${baseUrl}/winsor_hero_backgroundremoved.webp`);
-        }
+          const fullImages = Array.from(imageSet).map((url) =>
+            url.startsWith('http') ? url : `${baseUrl}${url}`
+          );
+          if (fullImages.length === 0) {
+            fullImages.push(`${baseUrl}/winsor_hero_backgroundremoved.webp`);
+          }
 
-        // Fetch approved client reviews if present
-        let aggregateRating: any = undefined;
-        let reviewList: any = undefined;
-        try {
-          const approvedReviews = await Review.find({
-            productId: id,
-            status: 'approved',
-          })
-            .select('rating comment username createdAt')
-            .lean();
+          // Fetch approved client reviews once (shared with client SSR props + JSON-LD)
+          let aggregateRating: any = undefined;
+          let reviewList: any = undefined;
+          try {
+            const approvedReviews = await getCachedApprovedReviews(id);
+            initialReviews = approvedReviews;
 
-          if (approvedReviews && approvedReviews.length > 0) {
-            const sumRating = approvedReviews.reduce(
-              (acc: number, r: any) => acc + (Number(r.rating) || 5),
-              0
-            );
-            const avgRating = (sumRating / approvedReviews.length).toFixed(1);
-            aggregateRating = {
-              '@type': 'AggregateRating',
-              ratingValue: avgRating,
-              reviewCount: approvedReviews.length,
-              bestRating: '5',
-              worstRating: '1',
-            };
-            reviewList = approvedReviews.slice(0, 5).map((r: any) => ({
-              '@type': 'Review',
-              author: {
-                '@type': 'Person',
-                name: r.username || 'Verified Client',
-              },
-              datePublished: r.createdAt
-                ? new Date(r.createdAt).toISOString().split('T')[0]
-                : undefined,
-              reviewBody: r.comment || 'Exceptional craftsmanship and precision.',
-              reviewRating: {
-                '@type': 'Rating',
-                ratingValue: r.rating || 5,
+            if (approvedReviews && approvedReviews.length > 0) {
+              const sumRating = approvedReviews.reduce(
+                (acc: number, r: any) => acc + (Number(r.rating) || 5),
+                0
+              );
+              const avgRating = (sumRating / approvedReviews.length).toFixed(1);
+              aggregateRating = {
+                '@type': 'AggregateRating',
+                ratingValue: avgRating,
+                reviewCount: approvedReviews.length,
                 bestRating: '5',
                 worstRating: '1',
-              },
-            }));
+              };
+              reviewList = approvedReviews.slice(0, 5).map((r: any) => ({
+                '@type': 'Review',
+                author: {
+                  '@type': 'Person',
+                  name: r.username || 'Verified Client',
+                },
+                datePublished: r.createdAt
+                  ? new Date(r.createdAt).toISOString().split('T')[0]
+                  : undefined,
+                reviewBody: r.comment || 'Exceptional craftsmanship and precision.',
+                reviewRating: {
+                  '@type': 'Rating',
+                  ratingValue: r.rating || 5,
+                  bestRating: '5',
+                  worstRating: '1',
+                },
+              }));
+            }
+          } catch {
+            // Reviews fetch error non-blocking
           }
-        } catch {
-          // Reviews fetch error non-blocking
+
+          const productDescription = product.description
+            ? product.description.replace(/<[^>]*>/g, '').trim()
+            : `Discover the ${cleanTitle} (Model #${product.modelNo}) by Winsor. Precision Japan movement timepiece crafted across Dubai, India, and Sri Lanka with 1-year international warranty & nationwide fixed MRP.`;
+
+          productJsonLd = {
+            '@context': 'https://schema.org/',
+            '@type': 'Product',
+            name: cleanTitle,
+            image: fullImages,
+            description: productDescription,
+            sku: product.modelNo || id,
+            mpn: product.modelNo || id,
+            category: 'Watches',
+            brand: {
+              '@type': 'Brand',
+              name: product.brand || 'Winsor',
+            },
+            countryOfAssembly: ['AE', 'IN', 'LK'],
+            offers: {
+              '@type': 'Offer',
+              url: canonicalUrl,
+              priceCurrency: 'LKR',
+              price: product.price,
+              priceValidUntil: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+                .toISOString()
+                .split('T')[0],
+              itemCondition: 'https://schema.org/NewCondition',
+              availability: product.isSoldOut
+                ? 'https://schema.org/OutOfStock'
+                : 'https://schema.org/InStock',
+              seller: {
+                '@type': 'Organization',
+                name: 'Winsor',
+                url: baseUrl,
+              },
+              hasMerchantReturnPolicy: {
+                '@type': 'MerchantReturnPolicy',
+                applicableCountry: 'LK',
+                returnPolicyCategory:
+                  'https://schema.org/MerchantReturnFiniteReturnWindow',
+                merchantReturnDays: 14,
+                returnMethod: 'https://schema.org/ReturnByMail',
+                returnFees: 'https://schema.org/FreeReturn',
+              },
+              shippingDetails: {
+                '@type': 'OfferShippingDetails',
+                shippingRate: {
+                  '@type': 'MonetaryAmount',
+                  value: '0',
+                  currency: 'LKR',
+                },
+                shippingDestination: {
+                  '@type': 'DefinedRegion',
+                  addressCountry: 'LK',
+                },
+                deliveryTime: {
+                  '@type': 'ShippingDeliveryTime',
+                  handlingTime: {
+                    '@type': 'QuantitativeValue',
+                    minValue: 0,
+                    maxValue: 1,
+                    unitCode: 'DAY',
+                  },
+                  transitTime: {
+                    '@type': 'QuantitativeValue',
+                    minValue: 1,
+                    maxValue: 3,
+                    unitCode: 'DAY',
+                  },
+                },
+              },
+            },
+            ...(aggregateRating && { aggregateRating }),
+            ...(reviewList && reviewList.length > 0 && { review: reviewList }),
+          };
+
+          breadcrumbJsonLd = {
+            '@context': 'https://schema.org',
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              {
+                '@type': 'ListItem',
+                position: 1,
+                name: 'Home',
+                item: baseUrl,
+              },
+              {
+                '@type': 'ListItem',
+                position: 2,
+                name: 'Collections',
+                item: `${baseUrl}/collections`,
+              },
+              {
+                '@type': 'ListItem',
+                position: 3,
+                name: cleanTitle,
+                item: canonicalUrl,
+              },
+            ],
+          };
         }
-
-        const productDescription = product.description
-          ? product.description.replace(/<[^>]*>/g, '').trim()
-          : `Discover the ${cleanTitle} (Model #${product.modelNo}) by Winsor. Precision Japan movement timepiece crafted across Dubai, India, and Sri Lanka with 1-year international warranty & nationwide fixed MRP.`;
-
-        productJsonLd = {
-          '@context': 'https://schema.org/',
-          '@type': 'Product',
-          name: cleanTitle,
-          image: fullImages,
-          description: productDescription,
-          sku: product.modelNo || id,
-          mpn: product.modelNo || id,
-          category: isAccessory ? 'Accessories' : 'Watches',
-          brand: {
-            '@type': 'Brand',
-            name: product.brand || 'Winsor',
-          },
-          countryOfAssembly: ['AE', 'IN', 'LK'],
-          offers: {
-            '@type': 'Offer',
-            url: canonicalUrl,
-            priceCurrency: 'LKR',
-            price: product.price,
-            priceValidUntil: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
-              .toISOString()
-              .split('T')[0],
-            itemCondition: 'https://schema.org/NewCondition',
-            availability: product.isSoldOut
-              ? 'https://schema.org/OutOfStock'
-              : 'https://schema.org/InStock',
-            seller: {
-              '@type': 'Organization',
-              name: 'Winsor',
-              url: baseUrl,
-            },
-            hasMerchantReturnPolicy: {
-              '@type': 'MerchantReturnPolicy',
-              applicableCountry: 'LK',
-              returnPolicyCategory:
-                'https://schema.org/MerchantReturnFiniteReturnWindow',
-              merchantReturnDays: 14,
-              returnMethod: 'https://schema.org/ReturnByMail',
-              returnFees: 'https://schema.org/FreeReturn',
-            },
-            shippingDetails: {
-              '@type': 'OfferShippingDetails',
-              shippingRate: {
-                '@type': 'MonetaryAmount',
-                value: '0',
-                currency: 'LKR',
-              },
-              shippingDestination: {
-                '@type': 'DefinedRegion',
-                addressCountry: 'LK',
-              },
-              deliveryTime: {
-                '@type': 'ShippingDeliveryTime',
-                handlingTime: {
-                  '@type': 'QuantitativeValue',
-                  minValue: 0,
-                  maxValue: 1,
-                  unitCode: 'DAY',
-                },
-                transitTime: {
-                  '@type': 'QuantitativeValue',
-                  minValue: 1,
-                  maxValue: 3,
-                  unitCode: 'DAY',
-                },
-              },
-            },
-          },
-          ...(aggregateRating && { aggregateRating }),
-          ...(reviewList && reviewList.length > 0 && { review: reviewList }),
-        };
-
-        breadcrumbJsonLd = {
-          '@context': 'https://schema.org',
-          '@type': 'BreadcrumbList',
-          itemListElement: [
-            {
-              '@type': 'ListItem',
-              position: 1,
-              name: 'Home',
-              item: baseUrl,
-            },
-            {
-              '@type': 'ListItem',
-              position: 2,
-              name: isAccessory ? 'Accessories' : 'Collections',
-              item: isAccessory ? `${baseUrl}/accessories` : `${baseUrl}/collections`,
-            },
-            {
-              '@type': 'ListItem',
-              position: 3,
-              name: cleanTitle,
-              item: canonicalUrl,
-            },
-          ],
-        };
       }
     } catch (e) {
       // Ignore structured data error on fallback
@@ -371,7 +366,11 @@ export default async function ProductPage({
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbJsonLd) }}
         />
       )}
-      <ProductDetailsClient id={id} />
+      <ProductDetailsClient
+        id={id}
+        initialProduct={initialProduct}
+        initialReviews={initialReviews}
+      />
     </>
   );
 }

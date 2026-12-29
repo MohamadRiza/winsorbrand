@@ -93,6 +93,8 @@ const ProductSchema = new Schema<IProduct & Document>(
 );
 
 ProductSchema.index({ showOnHome: 1, isActive: 1, isSoldOut: 1 });
+ProductSchema.index({ isActive: 1, productType: 1, createdAt: -1 });
+ProductSchema.index({ isActive: 1, productType: 1, price: 1 });
 ProductSchema.index({ brand: 1 });
 ProductSchema.index({ collectionSections: 1, isActive: 1, showOnHome: 1 });
 ProductSchema.index({ giftCategories: 1, isActive: 1, showOnGiftHome: 1 });
