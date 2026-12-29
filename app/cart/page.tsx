@@ -9,6 +9,8 @@ import { useCurrency } from '@/app/context/CurrencyContext';
 import toast from 'react-hot-toast';
 import GuestCheckoutModal from '@/components/Checkout/GuestCheckoutModal';
 import CheckoutCouponBox from '@/components/Checkout/CheckoutCouponBox';
+import CartRecommendations from '@/components/Cart/CartRecommendations';
+import { IProduct } from '@/types';
 import WinsorLoader from '@/components/WinsorLoader';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
 import { getProductHref } from '@/lib/productUrl';
@@ -40,7 +42,7 @@ const getItemImage = (item: CartItem): string => {
 export default function CartPage() {
   const { isLoaded: userLoaded, isSignedIn, user } = useUser();
   const { getToken } = useAuth();
-  const { cartItems, loading: cartLoading, updateQuantity, removeFromCart, clearCart } = useCart();
+  const { cartItems, loading: cartLoading, addToCart, updateQuantity, removeFromCart, clearCart } = useCart();
   const { convertPrice } = useCurrency();
 
   // Selection state
@@ -354,6 +356,23 @@ export default function CartPage() {
   );
 
   const selectedCount = selectedItemsList.reduce((acc, item) => acc + item.quantity, 0);
+  const effectiveFinalTotal = appliedCoupon ? selectedFinalTotal : selectedSubtotal;
+  const kokoInstallmentAmount = Math.round((effectiveFinalTotal / 3) * 100) / 100;
+
+  const handleRemoveSelected = () => {
+    if (selectedItemsList.length === 0) return;
+    const count = selectedItemsList.length;
+    selectedItemsList.forEach(item => {
+      removeFromCart(item.productId, item.colorVariant);
+    });
+    toast.success(`Removed ${count} selected item${count > 1 ? 's' : ''} from bag`);
+  };
+
+  const handleQuickAddRecommendation = (prod: IProduct) => {
+    if (!prod._id) return;
+    const defaultVariant = prod.colorVariants?.[0]?.colorName || '';
+    addToCart(prod._id, 1, defaultVariant, prod);
+  };
 
   const hasGiftItem = selectedItemsList.some(item =>
     item.product?.giftCategories && item.product.giftCategories.length > 0
@@ -762,28 +781,28 @@ export default function CartPage() {
       <style>{`
 
         .cart-container {
-          background-color: #FFFFFF;
+          background-color: #F7F6F2;
           min-height: 100vh;
-          padding: 142px 4% 96px;
+          padding: 132px 4% 96px;
           font-family: 'Jost', sans-serif;
           color: #141414;
         }
 
         .cart-wrapper {
-          max-width: 1260px;
+          max-width: 1280px;
           margin: 0 auto;
         }
 
-        /* HEADER BLOCK */
+        /* HEADER BLOCK + 3-STEP CHECKOUT PROGRESS */
         .cart-header-section {
           display: flex;
-          align-items: flex-end;
+          align-items: center;
           justify-content: space-between;
           flex-wrap: wrap;
-          gap: 16px;
-          padding-bottom: 24px;
-          margin-bottom: 36px;
-          border-bottom: 1px solid rgba(20, 20, 20, 0.08);
+          gap: 16px 24px;
+          padding-bottom: 20px;
+          margin-bottom: 22px;
+          border-bottom: 1px solid rgba(20, 16, 10, 0.08);
         }
 
         .cart-eyebrow {
@@ -791,38 +810,111 @@ export default function CartPage() {
           align-items: center;
           gap: 10px;
           font-family: 'Jost', sans-serif;
-          font-size: 10.5px;
-          font-weight: 600;
+          font-size: 10px;
+          font-weight: 700;
           letter-spacing: 0.22em;
           text-transform: uppercase;
           color: #8B6914;
-          margin-bottom: 8px;
+          margin-bottom: 6px;
         }
 
         .cart-eyebrow::before {
           content: '';
-          width: 24px;
-          height: 1px;
+          width: 22px;
+          height: 1.5px;
           background: #8B6914;
           display: inline-block;
         }
-        
+
+        .cart-title-row {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          flex-wrap: wrap;
+        }
+
         .cart-title {
           font-family: 'Cormorant Garamond', serif;
-          font-size: clamp(34px, 4.2vw, 46px);
-          font-weight: 400;
-          letter-spacing: 0.03em;
+          font-size: clamp(32px, 3.8vw, 42px);
+          font-weight: 500;
+          letter-spacing: 0.02em;
           color: #141414;
-          margin: 0 0 6px;
-          line-height: 1.1;
+          margin: 0;
+          line-height: 1.08;
+        }
+
+        .cart-count-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 4px 11px;
+          border-radius: 999px;
+          background: rgba(139, 105, 20, 0.12);
+          border: 1px solid rgba(139, 105, 20, 0.28);
+          color: #7A5C10;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
         }
 
         .cart-subtitle {
           font-family: 'Jost', sans-serif;
-          font-size: 13.5px;
+          font-size: 13px;
           color: rgba(20, 20, 20, 0.58);
-          letter-spacing: 0.02em;
-          margin: 0;
+          letter-spacing: 0.01em;
+          margin: 6px 0 0;
+        }
+
+        /* 3-STEP JOURNEY STRIP (Desktop) */
+        .cart-progress-steps {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          background: #FFFFFF;
+          border: 1px solid rgba(20, 16, 10, 0.08);
+          border-radius: 999px;
+          padding: 7px 16px;
+          box-shadow: 0 2px 10px rgba(20, 16, 10, 0.03);
+        }
+
+        .cart-pstep {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          font-size: 11.5px;
+          font-weight: 500;
+          color: rgba(20, 20, 20, 0.45);
+          white-space: nowrap;
+        }
+
+        .cart-pstep.active {
+          color: #141414;
+          font-weight: 700;
+        }
+
+        .cart-pstep-num {
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 10.5px;
+          font-weight: 700;
+          background: rgba(20, 20, 20, 0.08);
+          color: rgba(20, 20, 20, 0.5);
+        }
+
+        .cart-pstep.active .cart-pstep-num {
+          background: linear-gradient(135deg, #A9863D 0%, #8B6914 100%);
+          color: #FFFFFF;
+          box-shadow: 0 2px 8px rgba(139, 105, 20, 0.3);
+        }
+
+        .cart-pstep-sep {
+          width: 20px;
+          height: 1px;
+          background: rgba(20, 20, 20, 0.14);
         }
 
         .cart-continue-link {
@@ -832,142 +924,278 @@ export default function CartPage() {
           font-family: 'Jost', sans-serif;
           font-size: 11px;
           font-weight: 600;
-          letter-spacing: 0.14em;
+          letter-spacing: 0.12em;
           text-transform: uppercase;
-          color: #8B6914;
+          color: #7A5C10;
           text-decoration: none;
-          padding: 8px 14px;
-          border: 1px solid rgba(139, 105, 20, 0.28);
-          border-radius: 6px;
+          padding: 9px 15px;
+          border: 1px solid rgba(139, 105, 20, 0.3);
+          border-radius: 999px;
           background: #FFFFFF;
-          transition: all 0.25s ease;
+          transition: all 0.22s ease;
+          white-space: nowrap;
         }
 
         .cart-continue-link:hover {
-          background: rgba(139, 105, 20, 0.06);
+          background: #FAF5E8;
           border-color: #8B6914;
           transform: translateX(2px);
+        }
+
+        /* FREE SHIPPING + COMPLIMENTARY GIFT PERKS BANNER */
+        .cart-perks-bar {
+          background: #FFFFFF;
+          border: 1px solid rgba(139, 105, 20, 0.18);
+          border-radius: 14px;
+          padding: 13px 18px;
+          margin-bottom: 16px;
+          box-shadow: 0 4px 16px rgba(20, 16, 10, 0.03);
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+
+        .cart-perks-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px 20px;
+          flex-wrap: wrap;
+        }
+
+        .cart-perk-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 9px;
+          font-size: 12.5px;
+          color: #141414;
+          font-weight: 500;
+        }
+
+        .cart-perk-check {
+          width: 22px;
+          height: 22px;
+          border-radius: 50%;
+          background: rgba(21, 128, 61, 0.12);
+          color: #15803D;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+
+        .cart-perk-gift-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          padding: 4px 12px 4px 5px;
+          border-radius: 999px;
+          background: linear-gradient(135deg, #FFFDF7 0%, #FAF1DC 100%);
+          border: 1px solid rgba(139, 105, 20, 0.3);
+          font-size: 11.5px;
+          font-weight: 600;
+          color: #6B5010;
+        }
+
+        .cart-perk-gift-thumb {
+          width: 26px;
+          height: 26px;
+          border-radius: 50%;
+          object-fit: cover;
+          border: 1px solid rgba(139, 105, 20, 0.3);
+          flex-shrink: 0;
+        }
+
+        .cart-shipping-track {
+          width: 100%;
+          height: 4px;
+          border-radius: 999px;
+          background: rgba(21, 128, 61, 0.12);
+          overflow: hidden;
+        }
+
+        .cart-shipping-fill {
+          width: 100%;
+          height: 100%;
+          border-radius: 999px;
+          background: linear-gradient(90deg, #16A34A 0%, #8B6914 100%);
         }
 
         /* LAYOUT GRID */
         .cart-grid {
           display: grid;
-          grid-template-columns: 1fr 400px;
-          gap: 32px;
+          grid-template-columns: minmax(0, 1fr) 416px;
+          gap: 26px;
           align-items: flex-start;
         }
 
         /* LEFT BLOCK - ITEMS CONTAINER */
         .cart-items-panel {
           background: #FFFFFF;
-          border-radius: 14px;
-          border: 1px solid rgba(20, 20, 20, 0.08);
-          border-top: 2.5px solid #8B6914;
-          box-shadow: 0 10px 32px rgba(20, 16, 10, 0.035);
+          border-radius: 16px;
+          border: 1px solid rgba(20, 16, 10, 0.08);
+          box-shadow: 0 8px 28px rgba(20, 16, 10, 0.04);
           overflow: visible;
         }
 
-        /* SELECT ALL CONTROL ROW */
+        /* ALIEXPRESS-STYLE MASTER SELECT BAR */
         .select-all-row {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 14px;
-          padding: 16px 28px;
-          background-color: #FCFBF9;
-          border-top-left-radius: 11px;
-          border-top-right-radius: 11px;
-          border-bottom: 1px solid rgba(20, 20, 20, 0.06);
-          font-size: 12.5px;
-          color: rgba(20, 20, 20, 0.7);
-          font-weight: 500;
-          letter-spacing: 0.02em;
+          gap: 12px;
+          padding: 15px 24px;
+          background: linear-gradient(180deg, #FDFCF9 0%, #FAF8F3 100%);
+          border-top-left-radius: 16px;
+          border-top-right-radius: 16px;
+          border-bottom: 1px solid rgba(20, 16, 10, 0.08);
+          font-size: 13px;
+          color: #141414;
+          font-weight: 600;
+        }
+
+        .select-all-right {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+
+        .select-count-tag {
+          font-size: 11px;
+          color: #7A5C10;
+          font-weight: 700;
+          letter-spacing: 0.07em;
+          text-transform: uppercase;
+        }
+
+        .remove-selected-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 5px 10px;
+          border-radius: 6px;
+          border: 1px solid rgba(220, 38, 38, 0.25);
+          background: #FFFFFF;
+          color: #B91C1C;
+          font-family: 'Jost', sans-serif;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.16s ease;
+        }
+
+        .remove-selected-btn:hover {
+          background: #FEF2F2;
+          border-color: #DC2626;
         }
 
         /* PREMIUM CHECKBOX SYSTEM */
         .custom-checkbox {
-          width: 20px;
-          height: 20px;
-          border: 1.5px solid rgba(139, 105, 20, 0.35);
-          border-radius: 5px;
+          width: 21px;
+          height: 21px;
+          border: 1.6px solid rgba(139, 105, 20, 0.42);
+          border-radius: 6px;
           cursor: pointer;
           display: flex;
           align-items: center;
           justify-content: center;
           padding: 0;
           background: #FFFFFF;
-          transition: all 0.22s ease;
+          transition: all 0.18s ease;
           flex-shrink: 0;
         }
 
         .custom-checkbox:hover {
           border-color: #8B6914;
-          background: rgba(139, 105, 20, 0.05);
+          background: rgba(139, 105, 20, 0.06);
         }
 
         .custom-checkbox.checked {
-          background-color: #8B6914;
+          background: linear-gradient(135deg, #A9863D 0%, #8B6914 100%);
           border-color: #8B6914;
+          box-shadow: 0 2px 6px rgba(139, 105, 20, 0.26);
         }
 
-        /* ITEM CARD ROW */
+        /* AMAZON / ALIEXPRESS PRECISION ITEM CARD */
         .cart-item-card {
           display: grid;
-          grid-template-columns: auto auto 1fr auto;
-          align-items: center;
-          gap: 24px;
-          padding: 28px;
-          border-bottom: 1px solid rgba(20, 20, 20, 0.06);
+          grid-template-columns: auto auto minmax(0, 1fr) auto;
+          align-items: flex-start;
+          gap: 20px;
+          padding: 22px 24px;
+          border-bottom: 1px solid rgba(20, 16, 10, 0.07);
           background-color: #FFFFFF;
-          transition: background-color 0.25s ease;
+          transition: background-color 0.2s ease, opacity 0.2s ease;
+        }
+
+        .cart-item-card.unchecked {
+          opacity: 0.62;
+          background-color: #FCFCFA;
         }
 
         .cart-item-card:last-child {
           border-bottom: none;
-          border-bottom-left-radius: 14px;
-          border-bottom-right-radius: 14px;
+          border-bottom-left-radius: 16px;
+          border-bottom-right-radius: 16px;
         }
 
         .cart-item-card:hover {
-          background-color: #FDFCF9;
+          background-color: #FEFDFB;
+        }
+
+        .cart-item-check-wrap {
+          padding-top: 44px;
         }
 
         .cart-item-img-container {
-          width: 120px;
-          height: 120px;
+          width: 116px;
+          height: 116px;
           position: relative;
-          border-radius: 10px;
-          border: 1px solid rgba(139, 105, 20, 0.14);
+          border-radius: 12px;
+          border: 1px solid rgba(139, 105, 20, 0.16);
           overflow: hidden;
           background-color: #FAF8F4;
           flex-shrink: 0;
-          transition: all 0.3s ease;
+          display: block;
+          transition: all 0.25s ease;
         }
 
         .cart-item-img-container:hover {
           transform: scale(1.03);
-          border-color: rgba(139, 105, 20, 0.35);
-          box-shadow: 0 8px 20px rgba(139, 105, 20, 0.1);
+          border-color: rgba(139, 105, 20, 0.42);
+          box-shadow: 0 8px 20px rgba(139, 105, 20, 0.12);
+        }
+
+        .cart-item-img-container img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          padding: 6px;
+          box-sizing: border-box;
         }
 
         .cart-item-info {
           display: flex;
           flex-direction: column;
-          gap: 6px;
+          gap: 7px;
           min-width: 0;
         }
 
         .item-title {
           font-family: 'Cormorant Garamond', serif;
-          font-size: 22px;
-          font-weight: 500;
+          font-size: 21px;
+          font-weight: 600;
           color: #141414;
           margin: 0;
-          line-height: 1.25;
-          transition: color 0.2s;
+          line-height: 1.24;
+          transition: color 0.18s;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
           overflow-wrap: anywhere;
         }
-        
+
         .item-title:hover {
           color: #8B6914;
         }
@@ -976,60 +1204,99 @@ export default function CartPage() {
           display: flex;
           flex-wrap: wrap;
           align-items: center;
-          gap: 12px;
+          gap: 7px;
           font-size: 11.5px;
-          color: rgba(20, 20, 20, 0.58);
-          margin-top: 2px;
+          color: rgba(20, 20, 20, 0.6);
         }
 
-        .meta-divider {
-          width: 1px;
-          height: 12px;
-          background-color: rgba(20, 20, 20, 0.14);
+        .item-meta-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 2.5px 8px;
+          border-radius: 6px;
+          background: #F7F6F2;
+          border: 1px solid rgba(20, 16, 10, 0.08);
+          font-size: 11px;
+          font-weight: 500;
+          color: #4A443A;
         }
 
         .item-variant-tag {
-          font-size: 11.5px;
-          color: #8B6914;
-          font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
+          display: inline-flex;
+          align-items: center;
+          padding: 2.5px 9px;
+          border-radius: 6px;
+          background: rgba(139, 105, 20, 0.1);
+          border: 1px solid rgba(139, 105, 20, 0.22);
+          font-size: 11px;
+          color: #7A5C10;
+          font-weight: 700;
+          letter-spacing: 0.03em;
         }
 
         .item-stock-status {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
           font-size: 11.5px;
-          color: #15803d;
+          color: #15803D;
           font-weight: 600;
         }
 
+        .item-stock-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #16A34A;
+          display: inline-block;
+        }
+
         .item-stock-status.sold-out {
-          color: #b91c1c;
+          color: #B91C1C;
+        }
+        .item-stock-status.sold-out .item-stock-dot {
+          background: #DC2626;
+        }
+
+        .item-delivery-note {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 11.5px;
+          color: #5C5447;
+        }
+
+        /* MOBILE INLINE PRICE (hidden on desktop, shown cleanly next to qty on mobile) */
+        .item-mobile-price-qty {
+          display: none;
         }
 
         /* ACTIONS PANEL (Qty + Remove) */
         .item-actions-panel {
           display: flex;
           align-items: center;
-          gap: 20px;
-          margin-top: 14px;
+          flex-wrap: wrap;
+          gap: 14px;
+          margin-top: 8px;
         }
 
         .qty-controller {
-          display: flex;
+          display: inline-flex;
           align-items: center;
-          border: 1px solid rgba(20, 20, 20, 0.14);
-          border-radius: 6px;
+          border: 1.4px solid rgba(20, 16, 10, 0.15);
+          border-radius: 999px;
           overflow: hidden;
           background: #FFFFFF;
+          box-shadow: 0 1px 4px rgba(20, 16, 10, 0.04);
         }
 
         .qty-btn {
-          width: 32px;
+          width: 34px;
           height: 32px;
           border: none;
-          background: none;
+          background: transparent;
           cursor: pointer;
-          font-size: 14px;
+          font-size: 15px;
           color: #141414;
           display: flex;
           align-items: center;
@@ -1039,160 +1306,298 @@ export default function CartPage() {
         }
 
         .qty-btn:hover:not(:disabled) {
-          background: rgba(139, 105, 20, 0.08);
+          background: rgba(139, 105, 20, 0.1);
           color: #8B6914;
         }
 
         .qty-btn:disabled {
-          color: rgba(20, 20, 20, 0.2);
+          color: rgba(20, 20, 20, 0.22);
           cursor: not-allowed;
         }
 
         .qty-val {
-          width: 36px;
+          min-width: 32px;
+          padding: 0 4px;
           text-align: center;
           font-size: 13px;
-          font-weight: 600;
+          font-weight: 700;
           color: #141414;
+          border-left: 1px solid rgba(20, 16, 10, 0.08);
+          border-right: 1px solid rgba(20, 16, 10, 0.08);
           font-variant-numeric: tabular-nums;
+          line-height: 32px;
         }
 
         .text-action-btn {
-          background: none;
-          border: none;
-          color: rgba(20, 20, 20, 0.45);
+          background: transparent;
+          border: 1px solid transparent;
+          border-radius: 999px;
+          color: rgba(20, 20, 20, 0.52);
           cursor: pointer;
+          font-family: 'Jost', sans-serif;
           font-size: 11.5px;
           font-weight: 600;
-          transition: all 0.2s;
+          transition: all 0.18s;
           display: inline-flex;
           align-items: center;
-          gap: 6px;
-          padding: 6px 0;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
+          gap: 5px;
+          padding: 6px 11px;
         }
 
         .text-action-btn:hover {
           color: #8B6914;
-        }
-        
-        .text-action-btn.delete:hover {
-          color: #b91c1c;
+          background: rgba(139, 105, 20, 0.06);
         }
 
-        /* PRICING ALIGNMENT */
+        .text-action-btn.delete:hover {
+          color: #B91C1C;
+          background: #FEF2F2;
+          border-color: rgba(220, 38, 38, 0.18);
+        }
+
+        /* PRICING ALIGNMENT (Desktop Far Right — Amazon Style) */
         .item-price-column {
           text-align: right;
-          min-width: 140px;
+          min-width: 148px;
           display: flex;
           flex-direction: column;
+          align-items: flex-end;
           gap: 4px;
+          padding-top: 2px;
         }
 
         .item-price-total {
-          font-size: 18.5px;
-          font-weight: 600;
-          color: #8B6914;
-          letter-spacing: 0.01em;
+          font-size: 19px;
+          font-weight: 700;
+          color: #141414;
+          letter-spacing: -0.01em;
           font-variant-numeric: tabular-nums;
+          white-space: nowrap;
         }
 
         .item-price-unit {
           font-size: 11.5px;
-          color: rgba(20, 20, 20, 0.45);
+          color: rgba(20, 20, 20, 0.48);
           font-variant-numeric: tabular-nums;
         }
 
-        /* RIGHT BLOCK - SUMMARY SIDEBAR */
+        .item-koko-mini {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          margin-top: 2px;
+          padding: 2px 7px;
+          border-radius: 5px;
+          background: rgba(91, 33, 182, 0.06);
+          border: 1px solid rgba(91, 33, 182, 0.14);
+          font-size: 10.5px;
+          color: #5B21B6;
+          font-weight: 600;
+          white-space: nowrap;
+        }
+
+        /* RIGHT BLOCK - AMAZON-STYLE STICKY ORDER SUMMARY */
         .cart-summary-panel {
           background: #FFFFFF;
-          border: 1px solid rgba(20, 20, 20, 0.08);
-          border-top: 2.5px solid #8B6914;
-          border-radius: 14px;
-          padding: 32px 28px;
+          border: 1px solid rgba(20, 16, 10, 0.08);
+          border-top: 3px solid #8B6914;
+          border-radius: 16px;
+          padding: 26px 24px 24px;
           position: sticky;
-          top: 120px;
-          box-shadow: 0 12px 36px rgba(20, 16, 10, 0.04);
+          top: 108px;
+          box-shadow: 0 12px 34px rgba(20, 16, 10, 0.055);
+        }
+
+        .summary-head-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          border-bottom: 1px solid rgba(20, 16, 10, 0.08);
+          padding-bottom: 14px;
+          margin-bottom: 18px;
         }
 
         .summary-title {
           font-family: 'Cormorant Garamond', serif;
-          font-size: 25px;
-          font-weight: 500;
-          letter-spacing: 0.02em;
-          margin: 0 0 22px;
+          font-size: 26px;
+          font-weight: 600;
+          letter-spacing: 0.01em;
+          margin: 0;
           color: #141414;
-          border-bottom: 1px solid rgba(20, 20, 20, 0.08);
-          padding-bottom: 14px;
+          line-height: 1.1;
+        }
+
+        .summary-count-badge {
+          font-size: 11px;
+          font-weight: 700;
+          color: #7A5C10;
+          background: #FAF5E8;
+          border: 1px solid rgba(139, 105, 20, 0.25);
+          border-radius: 999px;
+          padding: 3px 10px;
         }
 
         .summary-row {
           display: flex;
           justify-content: space-between;
+          align-items: center;
+          gap: 12px;
           font-size: 13.5px;
-          color: rgba(20, 20, 20, 0.68);
-          margin-bottom: 14px;
+          color: rgba(20, 20, 20, 0.72);
+          margin-bottom: 11px;
           font-variant-numeric: tabular-nums;
         }
 
-        .summary-row.total-row {
-          border-top: 1px solid rgba(20, 20, 20, 0.08);
-          padding-top: 18px;
-          margin-top: 18px;
-          font-size: 19px;
-          font-weight: 600;
-          color: #141414;
-          margin-bottom: 24px;
+        .shipping-free-pill {
+          display: inline-flex;
+          align-items: center;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(21, 128, 61, 0.1);
+          color: #15803D;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
         }
 
-        .shipping-detail-txt {
-          color: #15803d;
-          font-weight: 600;
+        .summary-total-box {
+          margin-top: 14px;
+          margin-bottom: 16px;
+          padding: 14px 16px;
+          border-radius: 12px;
+          background: #FAF8F3;
+          border: 1px solid rgba(139, 105, 20, 0.18);
+        }
+
+        .summary-total-line {
+          display: flex;
+          justify-content: space-between;
+          align-items: baseline;
+          gap: 12px;
+        }
+
+        .summary-total-label {
+          font-size: 15px;
+          font-weight: 700;
+          color: #141414;
+        }
+
+        .summary-total-amount {
+          font-size: 22px;
+          font-weight: 700;
+          color: #141414;
+          font-variant-numeric: tabular-nums;
+          letter-spacing: -0.01em;
+        }
+
+        .summary-savings-strip {
+          margin-top: 8px;
+          padding: 5px 10px;
+          border-radius: 7px;
+          background: rgba(21, 128, 61, 0.1);
+          color: #15803D;
+          font-size: 11.5px;
+          font-weight: 700;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        .summary-koko-strip {
+          margin-top: 10px;
+          padding-top: 10px;
+          border-top: 1px dashed rgba(20, 16, 10, 0.1);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          font-size: 11.5px;
+          color: #4C1D95;
+          font-weight: 500;
+        }
+
+        .summary-koko-tag {
+          background: #5B21B6;
+          color: #FFFFFF;
+          font-size: 9.5px;
+          font-weight: 800;
+          letter-spacing: 0.08em;
+          padding: 2px 7px;
+          border-radius: 4px;
+          text-transform: uppercase;
         }
 
         .checkout-action-btn {
           width: 100%;
-          background: linear-gradient(135deg, #9C7A3C 0%, #8B6914 100%);
+          height: 50px;
+          box-sizing: border-box;
+          background: linear-gradient(135deg, #A9863D 0%, #8B6914 100%);
           color: #FFFFFF;
           border: 1px solid #8B6914;
-          border-radius: 6px;
-          padding: 15px 20px;
+          border-radius: 10px;
+          padding: 0 20px;
           font-family: 'Jost', sans-serif;
-          font-size: 11.5px;
-          font-weight: 600;
-          letter-spacing: 0.16em;
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 0.14em;
           text-transform: uppercase;
           cursor: pointer;
-          transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+          transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
           text-align: center;
           display: flex;
           align-items: center;
           justify-content: center;
-          gap: 10px;
-          box-shadow: 0 6px 20px rgba(139, 105, 20, 0.22);
+          gap: 9px;
+          box-shadow: 0 8px 22px rgba(139, 105, 20, 0.26);
         }
 
         .checkout-action-btn:hover:not(:disabled) {
-          background: linear-gradient(135deg, #7A5C10 0%, #684E0D 100%);
-          border-color: #684E0D;
-          box-shadow: 0 8px 24px rgba(139, 105, 20, 0.34);
+          background: linear-gradient(135deg, #8B6914 0%, #6E520E 100%);
+          border-color: #6E520E;
+          box-shadow: 0 10px 26px rgba(139, 105, 20, 0.36);
           transform: translateY(-1px);
         }
 
         .checkout-action-btn:disabled {
-          background: rgba(139, 105, 20, 0.14);
+          background: rgba(139, 105, 20, 0.15);
           border-color: transparent;
-          color: rgba(20, 20, 20, 0.35);
+          color: rgba(20, 20, 20, 0.36);
           cursor: not-allowed;
           box-shadow: none;
+        }
+
+        /* BUYER PROTECTION LIST */
+        .buyer-protection-box {
+          margin-top: 18px;
+          padding: 13px 14px;
+          border-radius: 10px;
+          background: #FAF9F6;
+          border: 1px solid rgba(20, 16, 10, 0.07);
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .bp-item {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          font-size: 11.5px;
+          color: #4A443A;
+          font-weight: 500;
+        }
+
+        /* MOBILE STICKY BOTTOM CHECKOUT DOCK (AliExpress / Amazon Style) */
+        .mobile-sticky-checkout-dock {
+          display: none;
         }
 
         /* GUARD BANNER BLOCKS INSIDE SIDEBAR */
         .guard-banner {
           border-radius: 10px;
-          padding: 16px;
-          margin-bottom: 20px;
+          padding: 15px;
+          margin-bottom: 16px;
           font-size: 12px;
           line-height: 1.5;
           border: 1px solid transparent;
@@ -1710,148 +2115,246 @@ export default function CartPage() {
         /* ── Tablet / Small Laptop ≤ 1024px ── */
         @media (max-width: 1024px) {
           .cart-container {
-            padding: 120px 20px 80px;
+            padding: 108px 18px 116px;
+          }
+          .cart-progress-steps {
+            display: none;
           }
           .cart-grid {
             grid-template-columns: 1fr;
-            gap: 24px;
+            gap: 18px;
           }
           .cart-summary-panel {
             position: static;
           }
+          .mobile-sticky-checkout-dock {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 950;
+            padding: 11px 16px calc(11px + env(safe-area-inset-bottom, 0px));
+            background: rgba(255, 255, 255, 0.96);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border-top: 1px solid rgba(139, 105, 20, 0.22);
+            box-shadow: 0 -8px 28px rgba(20, 16, 10, 0.11);
+          }
+          .msd-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+          }
+          .msd-total-wrap {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+          }
+          .msd-total-label {
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #6B6356;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            line-height: 1.2;
+          }
+          .msd-total-val {
+            font-size: 17px;
+            font-weight: 700;
+            color: #141414;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.2;
+            white-space: nowrap;
+          }
+          .msd-sub-badge {
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #15803D;
+            line-height: 1.2;
+          }
+          .msd-cta-btn {
+            height: 46px;
+            padding: 0 22px;
+            border-radius: 999px;
+            border: none;
+            background: linear-gradient(135deg, #A9863D 0%, #8B6914 100%);
+            color: #FFFFFF;
+            font-family: 'Jost', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            box-shadow: 0 6px 18px rgba(139, 105, 20, 0.3);
+            text-decoration: none;
+          }
+          .msd-cta-btn:disabled {
+            background: rgba(139, 105, 20, 0.2);
+            color: rgba(20, 20, 20, 0.4);
+            box-shadow: none;
+            cursor: not-allowed;
+          }
         }
 
-        /* ── Large Mobile ≤ 768px ── */
+        /* ── Large Mobile / Native AliExpress-Amazon Card ≤ 768px ── */
         @media (max-width: 768px) {
           .cart-container {
-            padding: 100px 14px 72px;
+            padding: 96px 12px 112px;
             overflow-x: hidden;
           }
 
+          .cart-header-section {
+            margin-bottom: 14px;
+            padding-bottom: 14px;
+            gap: 10px;
+          }
+
+          .cart-title {
+            font-size: 28px;
+          }
+
+          .cart-continue-link {
+            padding: 7px 12px;
+            font-size: 10.5px;
+          }
+
+          .cart-perks-bar {
+            padding: 11px 13px;
+            border-radius: 12px;
+            margin-bottom: 12px;
+          }
+
+          .cart-perk-chip {
+            font-size: 11.5px;
+          }
+
+          .cart-perk-gift-pill {
+            font-size: 11px;
+            width: 100%;
+            box-sizing: border-box;
+          }
+
           .select-all-row {
-            padding: 13px 16px;
+            padding: 12px 14px;
             font-size: 12px;
           }
 
-          /* Summary panel padding */
+          /* ─────────────────────────────────────────────────
+             NATIVE ALIEXPRESS / AMAZON MOBILE CARD:
+             Row 1: [checkbox] [88px thumb] [title + pills + inline price & qty]
+             ───────────────────────────────────────────────── */
+          .cart-item-card {
+            display: grid;
+            grid-template-columns: 22px 88px minmax(0, 1fr);
+            gap: 10px 12px;
+            padding: 15px 13px;
+            align-items: start;
+          }
+
+          .cart-item-check-wrap {
+            padding-top: 34px;
+          }
+
+          .cart-item-img-container {
+            width: 88px !important;
+            height: 88px !important;
+            border-radius: 10px;
+          }
+
+          /* Hide desktop right-hand pricing column; show sleek inline mobile price+qty bar */
+          .item-price-column {
+            display: none !important;
+          }
+
+          .item-actions-panel.desktop-only-actions {
+            display: none !important;
+          }
+
+          .item-mobile-price-qty {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 4px;
+          }
+
+          .item-mobile-pq-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            flex-wrap: nowrap;
+          }
+
+          .item-mobile-price {
+            font-size: 14.5px;
+            font-weight: 700;
+            color: #141414;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+          }
+
+          .item-mobile-util-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-top: 6px;
+            border-top: 1px dashed rgba(20, 16, 10, 0.08);
+          }
+
+          .item-title {
+            font-size: 16.5px;
+            line-height: 1.24;
+          }
+
+          .item-meta-row {
+            gap: 5px;
+          }
+
+          .item-meta-pill,
+          .item-variant-tag {
+            font-size: 10px;
+            padding: 2px 6px;
+          }
+
+          .item-delivery-note {
+            display: none;
+          }
+
+          .qty-btn {
+            width: 26px;
+            height: 26px;
+            font-size: 13.5px;
+          }
+
+          .qty-val {
+            min-width: 22px;
+            line-height: 26px;
+            font-size: 12px;
+          }
+
           .cart-summary-panel {
-            padding: 24px 18px;
+            padding: 20px 16px;
+            border-radius: 14px;
           }
 
           .summary-title {
             font-size: 22px;
           }
-        }
 
-        /* ── Phone ≤ 640px — Main card restructure ── */
-        @media (max-width: 640px) {
-          .cart-container {
-            padding: 96px 12px 64px;
-          }
-
-          .cart-header-section {
-            margin-bottom: 24px;
-            padding-bottom: 18px;
-          }
-
-          .cart-title {
-            font-size: 30px;
-          }
-
-          .cart-continue-link {
-            width: 100%;
-            justify-content: center;
-          }
-
-          /* ─────────────────────────────────────────────────
-             CART ITEM CARD: clean mobile layout
-             Row 1: [check] [img] [info]
-             Row 2:         [price spanning img + info]
-             ───────────────────────────────────────────────── */
-          .cart-item-card {
-            display: grid;
-            grid-template-columns: 24px 86px 1fr;
-            grid-template-rows: auto auto;
-            grid-template-areas:
-              "check img   info"
-              ".     price price";
-            gap: 12px 12px;
-            padding: 16px 14px;
-            align-items: start;
-          }
-
-          /* Checkbox: col 1, row 1 */
-          .cart-item-card > button:first-child {
-            grid-area: check;
-            margin-top: 3px;
-            align-self: start;
-          }
-
-          /* Image: col 2, row 1 */
-          .cart-item-img-container {
-            grid-area: img;
-            width: 86px !important;
-            height: 86px !important;
-          }
-
-          /* Price: spans cols 2-3 on a clean bottom bar */
-          .item-price-column {
-            grid-area: price;
-            min-width: unset !important;
-            width: 100%;
-            text-align: right;
-            flex-direction: row-reverse;
-            align-items: baseline;
-            justify-content: space-between;
-            gap: 8px;
-            padding-top: 10px;
-            border-top: 1px solid rgba(20, 20, 20, 0.06);
-          }
-
-          .item-price-total {
-            font-size: 16px;
-          }
-
-          .item-price-unit {
-            font-size: 11px;
-          }
-
-          /* Info: col 3, row 1 */
-          .cart-item-info {
-            grid-area: info;
-            min-width: 0;
-          }
-
-          .item-title {
-            font-size: 17px;
-            line-height: 1.28;
-            word-break: break-word;
-            overflow-wrap: anywhere;
-          }
-
-          .item-meta-row {
-            flex-wrap: wrap;
-            gap: 6px;
-            font-size: 11px;
-          }
-
-          .item-actions-panel {
-            flex-wrap: wrap;
-            gap: 12px;
-            margin-top: 10px;
-          }
-
-          .qty-btn {
-            width: 28px;
-            height: 28px;
-          }
-
-          .qty-val {
-            width: 30px;
-          }
-
-          .text-action-btn {
-            font-size: 11px;
+          .summary-total-amount {
+            font-size: 20px;
           }
 
           .empty-cart-view {
@@ -1863,21 +2366,27 @@ export default function CartPage() {
         /* ── Very small phones ≤ 380px ── */
         @media (max-width: 380px) {
           .cart-container {
-            padding: 88px 10px 80px;
+            padding: 88px 10px 110px;
           }
 
           .cart-item-card {
-            grid-template-columns: 24px 74px 1fr;
-            padding: 12px;
+            grid-template-columns: 21px 76px minmax(0, 1fr);
+            gap: 8px 10px;
+            padding: 13px 11px;
           }
 
           .cart-item-img-container {
-            width: 74px !important;
-            height: 74px !important;
+            width: 76px !important;
+            height: 76px !important;
           }
 
           .item-title {
-            font-size: 14px;
+            font-size: 15px;
+          }
+
+          .msd-cta-btn {
+            padding: 0 16px;
+            font-size: 11px;
           }
         }
 
@@ -2086,12 +2595,14 @@ export default function CartPage() {
           .empty-cart-title {
             font-size: 22px;
           }
-          /* Gifting trigger btn: full width on mobile */
+          /* Gifting trigger btn: crisp single-line pill on mobile */
           .gifting-trigger-btn {
-            width: 100%;
+            width: auto;
             justify-content: center;
-            font-size: 10.5px;
-            padding: 8px 12px;
+            font-size: 10px;
+            padding: 6px 10px;
+            border-radius: 7px;
+            white-space: nowrap;
           }
         }
       `}</style>
@@ -2692,20 +3203,48 @@ export default function CartPage() {
             </div>
           ) : (
             <>
-              {/* PAGE HEADER */}
+              {/* PAGE HEADER + 3-STEP CHECKOUT PROGRESS */}
               <div className="cart-header-section">
                 <div>
                   <div className="cart-eyebrow">Winsor Client Atelier</div>
-                  <h1 className="cart-title">Shopping Bag</h1>
+                  <div className="cart-title-row">
+                    <h1 className="cart-title">Shopping Bag</h1>
+                    {cartItems.length > 0 && (
+                      <span className="cart-count-pill">
+                        {cartItems.reduce((sum, i) => sum + i.quantity, 0)}{' '}
+                        {cartItems.reduce((sum, i) => sum + i.quantity, 0) === 1 ? 'Item' : 'Items'}
+                      </span>
+                    )}
+                  </div>
                   <p className="cart-subtitle">
                     {cartItems.length === 0
                       ? 'Your personal selection awaits inside the Winsor boutique.'
-                      : `You have ${cartItems.length} curated timepiece${cartItems.length > 1 ? 's' : ''} ready for dispatch.`}
+                      : 'Review your curated pieces, apply any promo code, and check out securely.'}
                   </p>
                 </div>
+
+                {cartItems.length > 0 && (
+                  <div className="cart-progress-steps" aria-label="Checkout progress">
+                    <div className="cart-pstep active">
+                      <span className="cart-pstep-num">1</span>
+                      <span>Bag</span>
+                    </div>
+                    <span className="cart-pstep-sep" aria-hidden="true" />
+                    <div className="cart-pstep">
+                      <span className="cart-pstep-num">2</span>
+                      <span>Review &amp; Delivery</span>
+                    </div>
+                    <span className="cart-pstep-sep" aria-hidden="true" />
+                    <div className="cart-pstep">
+                      <span className="cart-pstep-num">3</span>
+                      <span>Payment</span>
+                    </div>
+                  </div>
+                )}
+
                 {cartItems.length > 0 && (
                   <Link href="/collections" className="cart-continue-link">
-                    <span>Continue Exploring</span>
+                    <span>Continue Shopping</span>
                     <span aria-hidden="true">&#8594;</span>
                   </Link>
                 )}
@@ -2746,7 +3285,7 @@ export default function CartPage() {
                   <div className="empty-assurances-strip">
                     <div className="empty-assurance-item">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8B6914" strokeWidth="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>
-                      <span>2-Year International Warranty</span>
+                      <span>1-Year International Warranty</span>
                     </div>
                     <div className="empty-assurance-item">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8B6914" strokeWidth="1.8"><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></svg>
@@ -2757,18 +3296,53 @@ export default function CartPage() {
                       <span>100% Encrypted Checkout</span>
                     </div>
                   </div>
+
+                  <CartRecommendations
+                    excludeIds={[]}
+                    convertPrice={convertPrice}
+                    onQuickAdd={handleQuickAddRecommendation}
+                  />
                 </>
               ) : (
                 /* CART LAYOUT GRID */
+                <>
                 <div className="cart-grid">
 
-                  {/* Left Column: Items Panel & Gifting Options */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                  {/* Left Column: Free Shipping & Perks Bar + Items Panel */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0px', minWidth: 0 }}>
+
+                    {/* Amazon-Style Free Shipping & Complimentary Gift Strip */}
+                    <div className="cart-perks-bar">
+                      <div className="cart-perks-row">
+                        <div className="cart-perk-chip">
+                          <span className="cart-perk-check" aria-hidden="true">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="20 6 9 17 4 12" />
+                            </svg>
+                          </span>
+                          <span>
+                            Your order qualifies for <strong style={{ color: '#15803D' }}>FREE Insured Island-Wide Delivery</strong>
+                          </span>
+                        </div>
+                        <div className="cart-perk-gift-pill">
+                          <img
+                            src="/promo-free-diary-pen.webp"
+                            alt="Complimentary Winsor Diary and Pen"
+                            className="cart-perk-gift-thumb"
+                          />
+                          <span>Free Winsor Diary &amp; Pen Included</span>
+                        </div>
+                      </div>
+                      <div className="cart-shipping-track" aria-hidden="true">
+                        <div className="cart-shipping-fill" />
+                      </div>
+                    </div>
+
                     <div className="cart-items-panel">
 
-                      {/* Checkbox Select All Controls */}
+                      {/* AliExpress-Style Master Select All & Bulk Delete Bar */}
                       <div className="select-all-row" onClick={toggleSelectAll} style={{ cursor: 'pointer' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); toggleSelectAll(); }}
@@ -2781,11 +3355,29 @@ export default function CartPage() {
                               </svg>
                             )}
                           </button>
-                          <span>Select All Timepieces ({cartItems.length})</span>
+                          <span>Select All ({cartItems.length})</span>
                         </div>
-                        <span style={{ fontSize: '11px', color: '#8B6914', fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                          {selectedItemsList.length} of {cartItems.length} Selected
-                        </span>
+                        <div className="select-all-right">
+                          <span className="select-count-tag">
+                            {selectedItemsList.length} of {cartItems.length} Selected
+                          </span>
+                          {selectedItemsList.length > 0 && (
+                            <button
+                              type="button"
+                              className="remove-selected-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveSelected();
+                              }}
+                            >
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                              </svg>
+                              Remove
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {/* Cart Items List */}
@@ -2794,36 +3386,43 @@ export default function CartPage() {
                         const isChecked = !!selectedItems[itemKey];
                         const productPrice = item.product?.price || 0;
                         const productTotal = productPrice * item.quantity;
+                        const itemKokoEach = Math.round((productTotal / 3) * 100) / 100;
                         const isProductSoldOut = item.product?.isSoldOut;
 
                         return (
-                          <div key={itemKey} className="cart-item-card">
+                          <div key={itemKey} className={`cart-item-card${isChecked ? '' : ' unchecked'}`}>
 
                             {/* Row Checkbox */}
-                            <button
-                              onClick={() => toggleItem(item.productId, item.colorVariant)}
-                              className={`custom-checkbox ${isChecked ? 'checked' : ''}`}
-                              aria-label={`Select ${item.product?.title || 'item'}`}
-                            >
-                              {isChecked && (
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="20 6 9 17 4 12" />
-                                </svg>
-                              )}
-                            </button>
+                            <div className="cart-item-check-wrap">
+                              <button
+                                type="button"
+                                onClick={() => toggleItem(item.productId, item.colorVariant)}
+                                className={`custom-checkbox ${isChecked ? 'checked' : ''}`}
+                                aria-label={`Select ${item.product?.title || 'item'}`}
+                              >
+                                {isChecked && (
+                                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                  </svg>
+                                )}
+                              </button>
+                            </div>
 
-                            {/* Image Container */}
-                            <div className="cart-item-img-container">
+                            {/* Studio Image Frame */}
+                            <Link
+                              href={item.product ? getProductHref(item.product) : '/collections'}
+                              className="cart-item-img-container"
+                              aria-label={item.product?.title || 'View timepiece'}
+                            >
                               {getItemImage(item) ? (
                                 <img
                                   src={getItemImage(item)}
                                   alt={item.product?.title || 'Winsor product'}
-                                  className="w-full h-full object-cover"
                                 />
                               ) : (
                                 <div className="w-full h-full bg-[#1a1209]/5" />
                               )}
-                            </div>
+                            </Link>
 
                             {/* Info Column */}
                             <div className="cart-item-info">
@@ -2838,17 +3437,70 @@ export default function CartPage() {
                               </h3>
 
                               <div className="item-meta-row">
-                                <span>Model: {item.product?.modelNo || 'N/A'}</span>
-                                {item.colorVariant && (
-                                  <>
-                                    <div className="meta-divider" />
-                                    <span className="item-variant-tag">Edition: {item.colorVariant}</span>
-                                  </>
+                                {item.product?.modelNo && (
+                                  <span className="item-meta-pill">Ref. {item.product.modelNo}</span>
                                 )}
-                                <div className="meta-divider" />
+                                {item.colorVariant && (
+                                  <span className="item-variant-tag">{item.colorVariant}</span>
+                                )}
                                 <span className={`item-stock-status ${isProductSoldOut ? 'sold-out' : ''}`}>
+                                  <span className="item-stock-dot" aria-hidden="true" />
                                   {isProductSoldOut ? 'Sold Out' : 'In Stock'}
                                 </span>
+                              </div>
+
+                              <div className="item-delivery-note">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8B6914" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="1" y="3" width="15" height="13" />
+                                  <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+                                  <circle cx="5.5" cy="18.5" r="2.5" />
+                                  <circle cx="18.5" cy="18.5" r="2.5" />
+                                </svg>
+                                <span>Dispatches in 1–2 business days · Free Insured Delivery</span>
+                              </div>
+
+                              {/* MOBILE INLINE PRICE + QTY + REMOVE ROW (Native AliExpress / Amazon Style) */}
+                              <div className="item-mobile-price-qty">
+                                <div className="item-mobile-pq-top">
+                                  <span className="item-mobile-price">{convertPrice(productTotal)}</span>
+                                  <div className="qty-controller">
+                                    <button
+                                      type="button"
+                                      onClick={() => updateQuantity(item.productId, item.quantity - 1, item.colorVariant)}
+                                      disabled={item.quantity <= 1}
+                                      className="qty-btn"
+                                      aria-label="Decrease quantity"
+                                    >
+                                      −
+                                    </button>
+                                    <span className="qty-val">{item.quantity}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateQuantity(item.productId, item.quantity + 1, item.colorVariant)}
+                                      className="qty-btn"
+                                      aria-label="Increase quantity"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="item-mobile-util-row">
+                                  <span style={{ fontSize: '10.5px', color: '#5B21B6', fontWeight: 600 }}>
+                                    3 × {convertPrice(itemKokoEach)} via Koko
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeFromCart(item.productId, item.colorVariant)}
+                                    className="text-action-btn delete"
+                                    style={{ padding: '4px 8px', fontSize: '11px' }}
+                                  >
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                      <polyline points="3 6 5 6 21 6" />
+                                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                    </svg>
+                                    Remove
+                                  </button>
+                                </div>
                               </div>
 
                               {/* Gifting Options Trigger (if gifts category product) */}
@@ -3085,21 +3737,25 @@ export default function CartPage() {
                                 </div>
                               )}
 
-                              {/* Row Action Controls */}
-                              <div className="item-actions-panel">
+                              {/* Desktop Row Action Controls */}
+                              <div className="item-actions-panel desktop-only-actions">
                                 {/* Quantity Control Pill */}
                                 <div className="qty-controller">
                                   <button
+                                    type="button"
                                     onClick={() => updateQuantity(item.productId, item.quantity - 1, item.colorVariant)}
                                     disabled={item.quantity <= 1}
                                     className="qty-btn"
+                                    aria-label="Decrease quantity"
                                   >
                                     −
                                   </button>
                                   <span className="qty-val">{item.quantity}</span>
                                   <button
+                                    type="button"
                                     onClick={() => updateQuantity(item.productId, item.quantity + 1, item.colorVariant)}
                                     className="qty-btn"
+                                    aria-label="Increase quantity"
                                   >
                                     +
                                   </button>
@@ -3107,6 +3763,7 @@ export default function CartPage() {
 
                                 {/* Remove Link Button */}
                                 <button
+                                  type="button"
                                   onClick={() => removeFromCart(item.productId, item.colorVariant)}
                                   className="text-action-btn delete"
                                 >
@@ -3114,7 +3771,7 @@ export default function CartPage() {
                                     <polyline points="3 6 5 6 21 6" />
                                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                                   </svg>
-                                  Delete
+                                  Remove
                                 </button>
                               </div>
                             </div>
@@ -3126,9 +3783,12 @@ export default function CartPage() {
                               </span>
                               {item.quantity > 1 && (
                                 <span className="item-price-unit">
-                                  ({convertPrice(productPrice)} / unit)
+                                  {convertPrice(productPrice)} each
                                 </span>
                               )}
+                              <span className="item-koko-mini">
+                                3 × {convertPrice(itemKokoEach)} Koko
+                              </span>
                             </div>
 
                           </div>
@@ -3138,35 +3798,71 @@ export default function CartPage() {
                     </div>
                   </div>
 
-                  {/* Right Column: Checkout Summary & Sticky Actions */}
+                  {/* Right Column: Amazon-Style Sticky Order Summary */}
                   <div className="cart-summary-panel">
-                    <h3 className="summary-title">Order Summary</h3>
-
-                    <div className="summary-row">
-                      <span>Items Selected ({selectedCount}):</span>
-                      <span>{convertPrice(selectedSubtotal)}</span>
+                    <div className="summary-head-row">
+                      <h3 className="summary-title">Order Summary</h3>
+                      <span className="summary-count-badge">
+                        {selectedCount} {selectedCount === 1 ? 'item' : 'items'}
+                      </span>
                     </div>
 
                     <div className="summary-row">
-                      <span>Shipping & Transit:</span>
-                      <span className="shipping-detail-txt">FREE</span>
+                      <span>Subtotal ({selectedCount} {selectedCount === 1 ? 'item' : 'items'})</span>
+                      <span style={{ fontWeight: 600, color: '#141414' }}>{convertPrice(selectedSubtotal)}</span>
                     </div>
 
                     <div className="summary-row">
-                      <span>Customs Duties & Tax:</span>
-                      <span style={{ color: 'rgba(26,18,9,0.5)', fontWeight: 500 }}>Included</span>
+                      <span>Insured Express Shipping</span>
+                      <span className="shipping-free-pill">FREE</span>
+                    </div>
+
+                    <div className="summary-row">
+                      <span>Duties &amp; Taxes</span>
+                      <span style={{ color: 'rgba(26,18,9,0.55)', fontWeight: 500 }}>Included</span>
                     </div>
 
                     {appliedCoupon && (
-                      <div className="summary-row" style={{ color: '#15803d' }}>
-                        <span>Discount ({appliedCoupon.discountPercent}% off — {appliedCoupon.code}):</span>
-                        <span>- {convertPrice(selectedDiscountAmount)}</span>
+                      <div className="summary-row" style={{ color: '#15803D', fontWeight: 600 }}>
+                        <span>Promo ({appliedCoupon.code} · {appliedCoupon.discountPercent}%)</span>
+                        <span>−{convertPrice(selectedDiscountAmount)}</span>
                       </div>
                     )}
 
-                    <div className="summary-row total-row">
-                      <span>Order Total:</span>
-                      <span>{convertPrice(appliedCoupon ? selectedFinalTotal : selectedSubtotal)}</span>
+                    {/* Highlighted Grand Total & Koko 3x Strip */}
+                    <div className="summary-total-box">
+                      <div className="summary-total-line">
+                        <span className="summary-total-label">Order Total</span>
+                        <div style={{ textAlign: 'right' }}>
+                          {appliedCoupon && (
+                            <div style={{ fontSize: '12px', color: '#888888', textDecoration: 'line-through', fontVariantNumeric: 'tabular-nums' }}>
+                              {convertPrice(selectedSubtotal)}
+                            </div>
+                          )}
+                          <span className="summary-total-amount">
+                            {convertPrice(effectiveFinalTotal)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {appliedCoupon && selectedDiscountAmount > 0 && (
+                        <div className="summary-savings-strip">
+                          <span>Total Savings Applied</span>
+                          <span>−{convertPrice(selectedDiscountAmount)}</span>
+                        </div>
+                      )}
+
+                      {effectiveFinalTotal > 0 && (
+                        <div className="summary-koko-strip">
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <span className="summary-koko-tag">Koko</span>
+                            <span>3 interest-free payments</span>
+                          </span>
+                          <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {convertPrice(kokoInstallmentAmount)}/mo
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
                     {/* ── HIGH-VISIBILITY COUPON CODE SECTION (Available to Guests & Signed-In Customers) ── */}
@@ -3183,7 +3879,7 @@ export default function CartPage() {
                       formatAmount={convertPrice}
                       loading={couponValidating}
                       error={couponError}
-                      style={{ marginTop: 14, marginBottom: 22 }}
+                      style={{ marginBottom: 18 }}
                     />
                     {/* GATE 2: INCOMPLETE PROFILE DETAILS (Signed-in only) */}
                     {isSignedIn && !profileLoading && !isProfileComplete && (
@@ -3195,7 +3891,7 @@ export default function CartPage() {
                         <p className="banner-text">
                           To dispatch high-value timepieces securely, we require a verified delivery address and contact number.
                         </p>
-                        <Link href="/profile" className="checkout-action-btn" style={{ fontSize: '11px', padding: '10px 14px', borderRadius: '6px', textDecoration: 'none' }}>
+                        <Link href="/profile" className="checkout-action-btn" style={{ fontSize: '11px', height: '42px', borderRadius: '8px', textDecoration: 'none' }}>
                           Complete Shipping Info
                         </Link>
                       </div>
@@ -3203,6 +3899,7 @@ export default function CartPage() {
 
                     {/* CHECKOUT PROMPT CTA */}
                     <button
+                      type="button"
                       onClick={handleCheckoutClick}
                       disabled={selectedItemsList.length === 0 || (isSignedIn && !isProfileComplete)}
                       className="checkout-action-btn"
@@ -3212,42 +3909,61 @@ export default function CartPage() {
                         ? 'Select Timepieces'
                         : (isSignedIn && !isProfileComplete)
                           ? 'Complete Shipping Info'
-                          : 'Proceed to Checkout'}
+                          : `Proceed to Checkout (${selectedCount}) →`}
                     </button>
 
+                    {/* Winsor Buyer Protection Assurances */}
+                    <div className="buyer-protection-box">
+                      <div className="bp-item">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8B6914" strokeWidth="2" style={{ flexShrink: 0 }}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><polyline points="9 12 11 14 15 10" /></svg>
+                        <span>1-Year International Warranty &amp; Authenticity</span>
+                      </div>
+                      <div className="bp-item">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8B6914" strokeWidth="2" style={{ flexShrink: 0 }}><polyline points="1 4 1 10 7 10" /><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" /></svg>
+                        <span>14-Day Hassle-Free Exchange &amp; Returns</span>
+                      </div>
+                      <div className="bp-item">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8B6914" strokeWidth="2" style={{ flexShrink: 0 }}><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                        <span>256-Bit Encrypted Payments · Card, Koko &amp; Bank</span>
+                      </div>
+                    </div>
+
                     {/* Secure Checkout details */}
-                    <div className="security-badges">
+                    <div className="security-badges" style={{ marginTop: '16px', paddingTop: '16px' }}>
                       <div className="security-badge-title">
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                        <span>100% secure checkout with Payments.lk</span>
+                        <span>Accepted Payment Methods</span>
                       </div>
-                      <div className="payment-logo-row">
-                        {/* Visa */}
+                      <div className="payment-logo-row" style={{ flexWrap: 'wrap', gap: '8px' }}>
                         <img
                           src="https://cdn.jsdelivr.net/gh/datatrans/payment-logos@master/assets/cards/visa.svg"
                           alt="Visa"
                           className="payment-logo"
                           style={{ width: '38px', height: '24px', display: 'block', objectFit: 'contain' }}
                         />
-                        {/* Mastercard */}
                         <img
                           src="https://cdn.jsdelivr.net/gh/datatrans/payment-logos@master/assets/cards/mastercard.svg"
                           alt="Mastercard"
                           className="payment-logo"
                           style={{ width: '38px', height: '24px', display: 'block', objectFit: 'contain' }}
                         />
-                        {/* Amex */}
                         <img
                           src="https://cdn.jsdelivr.net/gh/aaronfagan/svg-credit-card-payment-icons@master/flat/amex.svg"
                           alt="American Express"
                           className="payment-logo"
                           style={{ width: '38px', height: '24px', display: 'block', objectFit: 'contain' }}
                         />
+                        <span style={{ display: 'inline-flex', alignItems: 'center', height: '24px', padding: '0 8px', borderRadius: '4px', background: '#5B21B6', color: '#FFFFFF', fontSize: '9.5px', fontWeight: 800, letterSpacing: '0.07em' }}>
+                          KOKO
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', height: '24px', padding: '0 8px', borderRadius: '4px', background: '#FAF8F3', border: '1px solid rgba(139,105,20,0.28)', color: '#7A5C10', fontSize: '9.5px', fontWeight: 700, letterSpacing: '0.04em' }}>
+                          BANK
+                        </span>
                       </div>
                     </div>
 
                     {/* Legal Policy Links Notice */}
-                    <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid rgba(20,20,20,0.06)', fontSize: '11px', color: 'rgba(20,20,20,0.55)', textAlign: 'center', lineHeight: '1.6' }}>
+                    <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(20,20,20,0.06)', fontSize: '11px', color: 'rgba(20,20,20,0.55)', textAlign: 'center', lineHeight: '1.6' }}>
                       By purchasing, you agree to Winsor&apos;s{' '}
                       <Link href="/terms" target="_blank" style={{ color: '#8B6914', textDecoration: 'underline', fontWeight: 500 }}>
                         Terms &amp; Conditions
@@ -3265,6 +3981,60 @@ export default function CartPage() {
                   </div>
 
                 </div>
+
+                {/* Amazon / AliExpress Cross-Sell Shelf */}
+                <CartRecommendations
+                  excludeIds={cartItems.map(i => i.productId)}
+                  convertPrice={convertPrice}
+                  onQuickAdd={handleQuickAddRecommendation}
+                />
+
+                {/* AliExpress / Amazon Sticky Mobile Bottom Checkout Dock */}
+                {!showConfirmModal && !showGuestCheckoutModal && !activeGiftKey && (
+                  <div className="mobile-sticky-checkout-dock" role="region" aria-label="Quick checkout bar">
+                    <div className="msd-left">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAll}
+                        className={`custom-checkbox ${allSelected ? 'checked' : ''}`}
+                        aria-label="Toggle select all items"
+                      >
+                        {allSelected && (
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        )}
+                      </button>
+                      <div className="msd-total-wrap">
+                        <span className="msd-total-label">Total ({selectedCount})</span>
+                        <span className="msd-total-val">{convertPrice(effectiveFinalTotal)}</span>
+                        <span className="msd-sub-badge">
+                          {appliedCoupon && selectedDiscountAmount > 0
+                            ? `Saved ${convertPrice(selectedDiscountAmount)}`
+                            : 'Free Insured Delivery'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isSignedIn && !profileLoading && !isProfileComplete ? (
+                      <Link href="/profile" className="msd-cta-btn">
+                        Complete Info →
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleCheckoutClick}
+                        disabled={selectedItemsList.length === 0}
+                        className="msd-cta-btn"
+                      >
+                        {selectedItemsList.length === 0
+                          ? 'Select Items'
+                          : `Checkout (${selectedCount}) →`}
+                      </button>
+                    )}
+                  </div>
+                )}
+                </>
               )}
             </>
           )}
