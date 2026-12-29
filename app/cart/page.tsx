@@ -8,6 +8,7 @@ import { useCart, CartItem } from '@/app/context/CartContext';
 import { useCurrency } from '@/app/context/CurrencyContext';
 import toast from 'react-hot-toast';
 import GuestCheckoutModal from '@/components/Checkout/GuestCheckoutModal';
+import CheckoutCouponBox from '@/components/Checkout/CheckoutCouponBox';
 import WinsorLoader from '@/components/WinsorLoader';
 import { buildClerkAuthHeaders } from '@/lib/clerkClientHeaders';
 import { getProductHref } from '@/lib/productUrl';
@@ -2372,30 +2373,62 @@ export default function CartPage() {
                     </div>
                   </div>
 
+                  {/* HIGH-VISIBILITY COUPON CODE CARD */}
+                  <CheckoutCouponBox
+                    value={couponInput}
+                    onChange={(nextCode) => {
+                      setCouponInput(nextCode);
+                      if (couponError) setCouponError(null);
+                    }}
+                    onApply={handleApplyCoupon}
+                    onRemove={handleRemoveCoupon}
+                    appliedCoupon={appliedCoupon}
+                    discountAmount={selectedDiscountAmount}
+                    formatAmount={convertPrice}
+                    loading={couponValidating}
+                    error={couponError}
+                    style={{ marginBottom: 14 }}
+                  />
+
                   {/* ORDER TOTAL CARD */}
-                  <div className="bnm-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div style={{ width: 38, height: 38, borderRadius: 8, background: 'rgba(20,20,20,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#141414' }}>
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2" /><line x1="8" y1="6" x2="16" y2="6" /><line x1="8" y1="10" x2="16" y2="10" /><line x1="8" y1="14" x2="12" y2="14" /></svg>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#141414', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Order Total</div>
-                        <div style={{ fontSize: '11px', color: '#666666' }}>Inclusive of all taxes</div>
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      {appliedCoupon ? (
-                        <>
-                          <div style={{ fontSize: '11px', color: '#666666', textDecoration: 'line-through' }}>{convertPrice(selectedSubtotal)}</div>
-                          <div style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>
-                            {convertPrice(selectedFinalTotal)}
-                          </div>
-                        </>
-                      ) : (
-                        <div style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>
-                          {convertPrice(selectedSubtotal)}
+                  <div className="bnm-card" style={{ display: 'flex', flexDirection: 'column', gap: appliedCoupon ? 8 : 0 }}>
+                    {appliedCoupon && (
+                      <>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', color: '#666666' }}>
+                          <span>Subtotal</span>
+                          <span>{convertPrice(selectedSubtotal)}</span>
                         </div>
-                      )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', color: '#15803d', fontWeight: 600 }}>
+                          <span>Coupon ({appliedCoupon.code} · {appliedCoupon.discountPercent}%)</span>
+                          <span>−{convertPrice(selectedDiscountAmount)}</span>
+                        </div>
+                        <div style={{ borderTop: '1px dashed rgba(20,20,20,0.1)', margin: '2px 0' }} />
+                      </>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <div style={{ width: 38, height: 38, borderRadius: 8, background: 'rgba(139,105,20,0.09)', border: '1px solid rgba(139,105,20,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8B6914' }}>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="2" width="16" height="20" rx="2" ry="2" /><line x1="8" y1="6" x2="16" y2="6" /><line x1="8" y1="10" x2="16" y2="10" /><line x1="8" y1="14" x2="12" y2="14" /></svg>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#141414', letterSpacing: '0.06em', textTransform: 'uppercase' }}>Order Total</div>
+                          <div style={{ fontSize: '11px', color: '#666666' }}>Inclusive of all taxes</div>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        {appliedCoupon ? (
+                          <>
+                            <div style={{ fontSize: '11.5px', color: '#888888', textDecoration: 'line-through' }}>{convertPrice(selectedSubtotal)}</div>
+                            <div style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>
+                              {convertPrice(selectedFinalTotal)}
+                            </div>
+                          </>
+                        ) : (
+                          <div style={{ fontSize: '18px', fontWeight: 600, color: '#141414' }}>
+                            {convertPrice(selectedSubtotal)}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -3136,87 +3169,22 @@ export default function CartPage() {
                       <span>{convertPrice(appliedCoupon ? selectedFinalTotal : selectedSubtotal)}</span>
                     </div>
 
-                    {/* ── COUPON CODE SECTION (Available to Guests & Signed-In Customers) ── */}
-                    <div style={{ marginTop: 12, marginBottom: 22, padding: '14px 16px', background: '#FCFBF8', border: '1px solid rgba(139,105,20,0.2)', borderRadius: 10 }}>
-                      {!appliedCoupon ? (
-                        <>
-                          <p style={{ margin: '0 0 10px', fontSize: 11, fontWeight: 600, color: '#8B6914', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-                            Privilege / Coupon Code
-                          </p>
-                          <div style={{ display: 'flex', gap: 8 }}>
-                            <input
-                              type="text"
-                              placeholder="Enter code..."
-                              value={couponInput}
-                              maxLength={24}
-                              onChange={e => {
-                                setCouponInput(normalizeCouponInput(e.target.value));
-                                if (couponError) setCouponError(null);
-                              }}
-                              onKeyDown={e => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleApplyCoupon();
-                                }
-                              }}
-                              style={{
-                                flex: 1, padding: '9px 12px',
-                                border: couponError ? '1px solid #dc2626' : '1px solid rgba(20,20,20,0.14)', borderRadius: 6,
-                                fontFamily: "'Jost', sans-serif", fontSize: 13,
-                                fontWeight: 600, letterSpacing: '0.08em', color: '#141414',
-                                background: '#ffffff', outline: 'none',
-                              }}
-                            />
-                            <button
-                              type="button"
-                              onClick={handleApplyCoupon}
-                              disabled={couponValidating || !couponInput.trim()}
-                              style={{
-                                padding: '9px 18px',
-                                background: (couponValidating || !couponInput.trim()) ? 'rgba(139,105,20,0.16)' : 'linear-gradient(135deg, #9C7A3C 0%, #8B6914 100%)',
-                                color: (couponValidating || !couponInput.trim()) ? 'rgba(20,20,20,0.4)' : '#ffffff',
-                                border: 'none', borderRadius: 6,
-                                fontFamily: "'Jost', sans-serif", fontSize: 11,
-                                fontWeight: 600, cursor: (couponValidating || !couponInput.trim()) ? 'not-allowed' : 'pointer',
-                                letterSpacing: '0.1em', whiteSpace: 'nowrap',
-                                textTransform: 'uppercase',
-                                transition: 'all 0.2s ease',
-                              }}
-                            >
-                              {couponValidating ? '...' : 'Apply'}
-                            </button>
-                          </div>
-                          {couponError && (
-                            <p role="alert" style={{ margin: '8px 0 0', fontSize: 11.5, color: '#b91c1c', fontWeight: 500 }}>
-                              {couponError}
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div>
-                            <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#15803d', letterSpacing: '0.08em' }}>
-                              ✓ {appliedCoupon.code} Applied
-                            </p>
-                            <p style={{ margin: '2px 0 0', fontSize: 11, color: 'rgba(20,20,20,0.55)' }}>
-                              {appliedCoupon.discountPercent}% discount active
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleRemoveCoupon}
-                            style={{
-                              background: 'transparent', border: '1px solid rgba(220,38,38,0.3)',
-                              borderRadius: 6, padding: '4px 10px', color: '#dc2626',
-                              fontFamily: "'Jost', sans-serif", fontSize: 11, fontWeight: 600,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                    {/* ── HIGH-VISIBILITY COUPON CODE SECTION (Available to Guests & Signed-In Customers) ── */}
+                    <CheckoutCouponBox
+                      value={couponInput}
+                      onChange={(nextCode) => {
+                        setCouponInput(nextCode);
+                        if (couponError) setCouponError(null);
+                      }}
+                      onApply={handleApplyCoupon}
+                      onRemove={handleRemoveCoupon}
+                      appliedCoupon={appliedCoupon}
+                      discountAmount={selectedDiscountAmount}
+                      formatAmount={convertPrice}
+                      loading={couponValidating}
+                      error={couponError}
+                      style={{ marginTop: 14, marginBottom: 22 }}
+                    />
                     {/* GATE 2: INCOMPLETE PROFILE DETAILS (Signed-in only) */}
                     {isSignedIn && !profileLoading && !isProfileComplete && (
                       <div className="guard-banner banner-warning">

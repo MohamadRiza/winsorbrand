@@ -17,6 +17,7 @@ import {
   normalizeCouponInput,
   validateCouponCodeRequest,
 } from '@/lib/couponClient';
+import CheckoutCouponBox from '@/components/Checkout/CheckoutCouponBox';
 import {
   createCheckoutLeadSessionId,
   hasCapturableLeadData,
@@ -1303,101 +1304,22 @@ export default function GuestCheckoutModal({
                     ))}
                   </div>
 
-                  {/* Privilege / Coupon Box */}
-                  <div style={{ borderTop: '1px solid rgba(20,20,20,0.08)', paddingTop: 12, marginTop: 12 }}>
-                    {!localCoupon ? (
-                      <>
-                        <div style={{ fontSize: '9.5px', fontWeight: 600, color: '#7A5C10', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6 }}>
-                          Privilege / Coupon Code
-                        </div>
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          <input
-                            type="text"
-                            placeholder="Enter code..."
-                            value={modalCouponInput}
-                            maxLength={24}
-                            onChange={e => {
-                              setModalCouponInput(normalizeCouponInput(e.target.value));
-                              if (modalCouponError) setModalCouponError(null);
-                            }}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleApplyModalCoupon();
-                              }
-                            }}
-                            style={{
-                              flex: 1,
-                              padding: '8px 11px',
-                              border: modalCouponError ? '1px solid #dc2626' : '1px solid rgba(20,20,20,0.14)',
-                              borderRadius: 6,
-                              fontFamily: "'Jost', sans-serif",
-                              fontSize: '12.5px',
-                              fontWeight: 600,
-                              letterSpacing: '0.08em',
-                              color: '#141414',
-                              background: '#ffffff',
-                              outline: 'none',
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={handleApplyModalCoupon}
-                            disabled={modalCouponLoading || !modalCouponInput.trim()}
-                            style={{
-                              padding: '8px 14px',
-                              background: (modalCouponLoading || !modalCouponInput.trim())
-                                ? 'rgba(139,105,20,0.16)'
-                                : 'linear-gradient(135deg, #9C7A3C 0%, #8B6914 100%)',
-                              color: (modalCouponLoading || !modalCouponInput.trim()) ? 'rgba(20,20,20,0.4)' : '#ffffff',
-                              border: 'none',
-                              borderRadius: 6,
-                              fontFamily: "'Jost', sans-serif",
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              cursor: (modalCouponLoading || !modalCouponInput.trim()) ? 'not-allowed' : 'pointer',
-                              letterSpacing: '0.08em',
-                              textTransform: 'uppercase',
-                            }}
-                          >
-                            {modalCouponLoading ? '...' : 'Apply'}
-                          </button>
-                        </div>
-                        {modalCouponError && (
-                          <div style={{ fontSize: '11px', color: '#b91c1c', marginTop: 6, fontWeight: 500 }}>
-                            {modalCouponError}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(21,128,61,0.06)', border: '1px solid rgba(21,128,61,0.2)', borderRadius: 8, padding: '8px 11px' }}>
-                        <div>
-                          <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#15803d', letterSpacing: '0.06em' }}>
-                            ✓ {localCoupon.code} Applied
-                          </div>
-                          <div style={{ fontSize: '10.5px', color: '#555555' }}>
-                            {localCoupon.discountPercent}% discount active
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleRemoveModalCoupon}
-                          style={{
-                            background: 'transparent',
-                            border: '1px solid rgba(220,38,38,0.3)',
-                            borderRadius: 6,
-                            padding: '3px 9px',
-                            color: '#dc2626',
-                            fontFamily: "'Jost', sans-serif",
-                            fontSize: '10.5px',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    )}
+                  {/* High-Visibility Privilege / Coupon Box */}
+                  <div style={{ marginTop: 14, marginBottom: 14 }}>
+                    <CheckoutCouponBox
+                      value={modalCouponInput}
+                      onChange={(nextCode) => {
+                        setModalCouponInput(nextCode);
+                        if (modalCouponError) setModalCouponError(null);
+                      }}
+                      onApply={handleApplyModalCoupon}
+                      onRemove={handleRemoveModalCoupon}
+                      appliedCoupon={localCoupon}
+                      discountAmount={discountAmount}
+                      loading={modalCouponLoading}
+                      error={modalCouponError}
+                      compact
+                    />
                   </div>
 
                   {/* Financial Breakdown */}

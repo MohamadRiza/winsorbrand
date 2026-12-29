@@ -13,6 +13,7 @@ import {
   normalizeCouponInput,
   validateCouponCodeRequest,
 } from '@/lib/couponClient';
+import CheckoutCouponBox from '@/components/Checkout/CheckoutCouponBox';
 import {
   createCheckoutLeadSessionId,
   sendCheckoutLead,
@@ -968,8 +969,8 @@ export default function BuyNowModal({
                       style={{ width: 62, height: 62, objectFit: 'contain', borderRadius: 8, background: '#ffffff', flexShrink: 0, border: '1px solid rgba(20,20,20,0.08)' }}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: '15px', fontWeight: 600, color: '#141414' }}>{item.productTitle}</div>
-                      <div style={{ fontSize: '12px', color: '#666666', marginTop: 2 }}>
+                      <div style={{ fontSize: '15px', fontWeight: 600, color: '#141414', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.35 }}>{item.productTitle}</div>
+                      <div style={{ fontSize: '12px', color: '#666666', marginTop: 2, overflowWrap: 'anywhere' }}>
                         Model: {item.productModelNo}{item.colorVariant && ` · ${item.colorVariant}`} · Qty: {item.quantity}
                       </div>
                       <div style={{ fontSize: '16px', fontWeight: 600, color: '#141414', marginTop: 6 }}>
@@ -986,7 +987,7 @@ export default function BuyNowModal({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8B6914" strokeWidth="2" style={{ flexShrink: 0, marginTop: 3 }}><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
-                        <span style={{ fontSize: '13px', color: '#141414', lineHeight: 1.5 }}>
+                        <span style={{ fontSize: '13px', color: '#141414', lineHeight: 1.5, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
                           {profile?.address}, {profile?.city}, {profile?.postalCode}, {profile?.country}
                         </span>
                       </div>
@@ -1016,106 +1017,21 @@ export default function BuyNowModal({
                   </div>
                 )}
 
-                {/* PRIVILEGE / COUPON CODE BOX */}
-                <div className="bnm-section-label">Privilege / Coupon Code</div>
-                <div className="bnm-card" style={{ padding: '14px 16px' }}>
-                  {!appliedCoupon ? (
-                    <>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <input
-                          type="text"
-                          placeholder="Enter coupon code..."
-                          aria-label="Coupon code"
-                          value={couponInput}
-                          maxLength={24}
-                          onChange={(e) => {
-                            setCouponInput(normalizeCouponInput(e.target.value));
-                            if (couponError) setCouponError(null);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleApplyCoupon();
-                            }
-                          }}
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            padding: '9px 12px',
-                            border: couponError ? '1px solid #dc2626' : '1px solid rgba(20,20,20,0.14)',
-                            borderRadius: 8,
-                            fontFamily: "'Jost', sans-serif",
-                            fontSize: '12.5px',
-                            fontWeight: 600,
-                            letterSpacing: '0.08em',
-                            color: '#141414',
-                            background: '#ffffff',
-                            outline: 'none',
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={handleApplyCoupon}
-                          disabled={couponLoading || !couponInput.trim()}
-                          style={{
-                            padding: '9px 16px',
-                            background: (couponLoading || !couponInput.trim())
-                              ? 'rgba(139,105,20,0.16)'
-                              : 'linear-gradient(135deg, #9C7A3C 0%, #8B6914 100%)',
-                            color: (couponLoading || !couponInput.trim()) ? 'rgba(20,20,20,0.4)' : '#ffffff',
-                            border: 'none',
-                            borderRadius: 8,
-                            fontFamily: "'Jost', sans-serif",
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            cursor: (couponLoading || !couponInput.trim()) ? 'not-allowed' : 'pointer',
-                            letterSpacing: '0.08em',
-                            textTransform: 'uppercase',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {couponLoading ? '...' : 'Apply'}
-                        </button>
-                      </div>
-                      {couponError && (
-                        <div style={{ fontSize: '11.5px', color: '#b91c1c', marginTop: 6, fontWeight: 500 }}>
-                          {couponError}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, background: 'rgba(21,128,61,0.06)', border: '1px solid rgba(21,128,61,0.22)', borderRadius: 8, padding: '9px 12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#15803d" strokeWidth="2.5" style={{ flexShrink: 0 }}><polyline points="20 6 9 17 4 12" /></svg>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#15803d', letterSpacing: '0.06em' }}>
-                            {appliedCoupon.code} ({appliedCoupon.discountPercent}% OFF)
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#166534' }}>
-                            You save LKR {discountAmount.toLocaleString()}
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRemoveCoupon}
-                        style={{
-                          background: 'transparent',
-                          border: '1px solid rgba(220,38,38,0.28)',
-                          color: '#b91c1c',
-                          borderRadius: 6,
-                          padding: '4px 10px',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          flexShrink: 0,
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {/* HIGH-VISIBILITY COUPON CODE CARD */}
+                <CheckoutCouponBox
+                  value={couponInput}
+                  onChange={(nextCode) => {
+                    setCouponInput(nextCode);
+                    if (couponError) setCouponError(null);
+                  }}
+                  onApply={handleApplyCoupon}
+                  onRemove={handleRemoveCoupon}
+                  appliedCoupon={appliedCoupon}
+                  discountAmount={discountAmount}
+                  loading={couponLoading}
+                  error={couponError}
+                  style={{ marginBottom: 14 }}
+                />
 
                 {/* ORDER TOTAL CARD */}
                 <div className="bnm-card" style={{ display: 'flex', flexDirection: 'column', gap: appliedCoupon ? 8 : 0 }}>
