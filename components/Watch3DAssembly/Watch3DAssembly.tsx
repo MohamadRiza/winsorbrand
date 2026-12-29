@@ -102,18 +102,25 @@ export default function Watch3DAssembly() {
       setSlide1Loaded(true);
     }
 
-    // Lazy load and play/pause the video only when Slide 3 is requested
+    // Lazy load the Slide 3 video only when Slide 3 is requested
     if (activeSlide === 2) {
       setVideoLoaded(true);
-      if (videoRef.current) {
-        videoRef.current.defaultMuted = true;
-        videoRef.current.muted = true;
-        videoRef.current.play().catch(() => {});
-      }
-    } else {
-      videoRef.current?.pause();
     }
   }, [activeSlide]);
+
+  // Synchronize Slide 3 video playback with both activeSlide and viewport visibility
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !videoLoaded) return;
+
+    if (activeSlide === 2 && isHeroVisible) {
+      video.defaultMuted = true;
+      video.muted = true;
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  }, [activeSlide, videoLoaded, isHeroVisible]);
 
   // Warm Slide 1 quietly after initial hero paint so slide transitions stay seamless without competing with LCP
   useEffect(() => {
@@ -146,17 +153,18 @@ export default function Watch3DAssembly() {
     >
       {/* BACKGROUND GRAPHICS */}
 
-      {/* Slide 3 Video (Cinematic Dark Mode Backdrop - Loaded On-Demand) */}
+      {/* Slide 3 Video (Cinematic Dark Mode Backdrop - Compressed Faststart MP4, Loaded On-Demand) */}
       <video
         ref={videoRef}
         autoPlay
         loop
         muted
         playsInline
-        preload="none"
+        preload={videoLoaded ? "metadata" : "none"}
+        poster={videoLoaded ? "/watch_smoke_poster.webp" : undefined}
         aria-hidden="true"
         className="absolute inset-0 w-full h-full object-cover"
-        src={videoLoaded ? "/watch_smoke_vid.webm" : undefined}
+        src={videoLoaded ? "/watch_smoke_vid.mp4" : undefined}
         style={{
           opacity: isDarkSlide ? 0.75 : 0,
           visibility: isDarkSlide ? 'visible' : 'hidden',
