@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuth } from '@clerk/nextjs/server';
+import { getVerifiedClerkUserId } from '@/lib/clerkAuth';
 import { connectDB } from '@/lib/db';
 import Cart from '@/lib/models/Cart';
 // Import Product model to register it in Mongoose schemas for populate
@@ -7,11 +7,8 @@ import Product from '@/lib/models/Product';
 
 export async function GET(req: NextRequest) {
   try {
-    await connectDB();
-    let { userId } = getAuth(req);
-    if (!userId) {
-      userId = req.nextUrl.searchParams.get('clerkId');
-    }
+    const userId = await getVerifiedClerkUserId(req);
+    const queryClerkId = req.nextUrl.searchParams.get('clerkId')?.trim();
 
     if (!userId) {
       return NextResponse.json(
@@ -19,6 +16,15 @@ export async function GET(req: NextRequest) {
         { status: 401 }
       );
     }
+
+    if (queryClerkId && queryClerkId !== userId) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden. Account session mismatch.' },
+        { status: 403 }
+      );
+    }
+
+    await connectDB();
 
     // Populate the product details
     const cart = await Cart.findOne({ clerkId: userId }).populate({
@@ -41,7 +47,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error('Fetch customer cart API error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Server error' },
+      { success: false, error: 'Server error' },
       { status: 500 }
     );
   }
@@ -49,19 +55,29 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await connectDB();
-    let { userId } = getAuth(req);
-    const body = await req.json();
-    const { items, clerkId } = body;
-
-    if (!userId && clerkId) {
-      userId = clerkId;
-    }
+    const userId = await getVerifiedClerkUserId(req);
 
     if (!userId) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized. Please sign in.' },
         { status: 401 }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid request body' },
+        { status: 400 }
+      );
+    }
+
+    const { items, clerkId } = body;
+
+    if (typeof clerkId === 'string' && clerkId.trim() && clerkId.trim() !== userId) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden. Account session mismatch.' },
+        { status: 403 }
       );
     }
 
@@ -72,17 +88,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validate items
-    const formattedItems = items.map((item: any) => {
-      if (!item.productId) {
-        throw new Error('Each item must contain a productId');
+    if (items.length > 50) {
+      return NextResponse.json(
+        { success: false, error: 'Cart cannot contain more than 50 line items' },
+        { status: 400 }
+      );
+    }
+
+    // Validate items strictly
+    const formattedItems: { productId: string; quantity: number; colorVariant: string }[] = [];
+    for (const item of items) {
+      const productId = typeof item?.productId === 'string' ? item.productId.trim() : '';
+      if (!/^[a-fA-F0-9]{24}$/.test(productId)) {
+        return NextResponse.json(
+          { success: false, error: 'Each cart item must have a valid productId' },
+          { status: 400 }
+        );
       }
-      return {
-        productId: item.productId,
-        quantity: Math.max(1, Number(item.quantity) || 1),
-        colorVariant: item.colorVariant || '',
-      };
-    });
+      formattedItems.push({
+        productId,
+        quantity: Math.min(99, Math.max(1, Math.floor(Number(item?.quantity) || 1))),
+        colorVariant: typeof item?.colorVariant === 'string' ? item.colorVariant.trim().slice(0, 100) : '',
+      });
+    }
+
+    await connectDB();
 
     // Find and update or create
     const cart = await Cart.findOneAndUpdate(
@@ -98,7 +128,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error('Save customer cart API error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Server error' },
+      { success: false, error: 'Server error' },
       { status: 500 }
     );
   }

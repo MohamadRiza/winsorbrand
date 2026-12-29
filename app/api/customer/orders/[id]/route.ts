@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuth } from '@clerk/nextjs/server';
+import { getVerifiedClerkUserId } from '@/lib/clerkAuth';
 import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 
@@ -8,15 +8,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    await connectDB();
-    let { userId } = getAuth(req);
-    const { id } = await params;
-    const body = await req.json();
-    const { cancelReason, clerkId } = body;
-
-    if (!userId && clerkId) {
-      userId = clerkId;
-    }
+    const userId = await getVerifiedClerkUserId(req);
 
     if (!userId) {
       return NextResponse.json(
@@ -24,6 +16,33 @@ export async function PATCH(
         { status: 401 }
       );
     }
+
+    const { id } = await params;
+    if (!id || !/^[a-fA-F0-9]{24}$/.test(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid order ID' },
+        { status: 400 }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid request body' },
+        { status: 400 }
+      );
+    }
+
+    const { cancelReason, clerkId } = body;
+
+    if (typeof clerkId === 'string' && clerkId.trim() && clerkId.trim() !== userId) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden. Account session mismatch.' },
+        { status: 403 }
+      );
+    }
+
+    await connectDB();
 
     const order = await Order.findById(id);
     if (!order) {
@@ -33,8 +52,8 @@ export async function PATCH(
       );
     }
 
-    // High security: Verify that the user owns the order
-    if (order.clerkId && order.clerkId !== userId) {
+    // Strict ownership verification: must belong to this signed-in user (never allow cancelling guest orders)
+    if (!order.clerkId || order.clerkId !== userId) {
       return NextResponse.json(
         { success: false, error: 'Forbidden. You do not own this order.' },
         { status: 403 }
@@ -49,7 +68,8 @@ export async function PATCH(
       );
     }
 
-    if (!cancelReason || !cancelReason.trim()) {
+    const trimmedReason = typeof cancelReason === 'string' ? cancelReason.trim().slice(0, 500) : '';
+    if (!trimmedReason) {
       return NextResponse.json(
         { success: false, error: 'Please provide a reason for cancelling the order.' },
         { status: 400 }
@@ -57,14 +77,14 @@ export async function PATCH(
     }
 
     order.status = 'cancel_requested';
-    order.cancelReason = cancelReason;
+    order.cancelReason = trimmedReason;
     await order.save();
 
     return NextResponse.json({ success: true, data: order });
   } catch (error: any) {
     console.error('Request order cancellation error:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Server error' },
+      { success: false, error: 'Server error' },
       { status: 500 }
     );
   }

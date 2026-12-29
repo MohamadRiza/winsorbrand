@@ -23,7 +23,11 @@ function StaffLoginContent() {
 
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get('redirect') || '/admin/dashboard';
+  const rawRedirect = searchParams.get('redirect')?.trim() || '';
+  const redirectTo =
+    rawRedirect.startsWith('/admin') && !rawRedirect.startsWith('//') && !rawRedirect.includes('\\')
+      ? rawRedirect
+      : '/admin/dashboard';
 
   // 3D Parallax Mouse Tracking State
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });

@@ -11,6 +11,114 @@ import { generateReceiptPdf } from '@/lib/utils/generateReceiptPdf';
 import WinsorLoader from '@/components/WinsorLoader';
 import TrackHeroTypewriter from './TrackHeroTypewriter';
 
+const DIAL_CODES = [
+  { code: '+94', label: 'LK (+94)', placeholder: '0771234567' },
+  { code: '+971', label: 'AE (+971)', placeholder: '0501234567' },
+  { code: '+44', label: 'UK (+44)', placeholder: '0791112345' },
+  { code: '+1', label: 'US / CA (+1)', placeholder: '4155550192' },
+  { code: '+91', label: 'IN (+91)', placeholder: '9876543210' },
+  { code: '+61', label: 'AU (+61)', placeholder: '0412345678' },
+  { code: '+960', label: 'MV (+960)', placeholder: '0771234567' },
+  { code: '+65', label: 'SG (+65)', placeholder: '0812345678' },
+  { code: '+60', label: 'MY (+60)', placeholder: '0123456789' },
+  { code: '+974', label: 'QA (+974)', placeholder: '0331234567' },
+  { code: '+966', label: 'SA (+966)', placeholder: '0501234567' },
+  { code: '+33', label: 'FR (+33)', placeholder: '0612345678' },
+  { code: '+49', label: 'DE (+49)', placeholder: '0151234567' },
+  { code: '+39', label: 'IT (+39)', placeholder: '3123456789' },
+  { code: '+41', label: 'CH (+41)', placeholder: '0791234567' },
+  { code: '+64', label: 'NZ (+64)', placeholder: '0211234567' },
+  { code: '+81', label: 'JP (+81)', placeholder: '0901234567' },
+  { code: '+82', label: 'KR (+82)', placeholder: '0101234567' },
+  { code: '+86', label: 'CN (+86)', placeholder: '1381234567' },
+  { code: '+852', label: 'HK (+852)', placeholder: '0912345678' },
+  { code: '+62', label: 'ID (+62)', placeholder: '0812345678' },
+  { code: '+7', label: 'RU (+7)', placeholder: '9123456789' },
+] as const;
+
+const SORTED_DIAL_CODES = [...DIAL_CODES].sort((a, b) => b.code.length - a.code.length);
+
+/**
+ * Parses typed, pasted, or URL-provided phone input into:
+ * - digits-only local number (max 10 digits)
+ * - optional auto-detected country dial code when pasting "+94..." / "0094..." / "9477..."
+ * For Sri Lanka (+94), automatically pads 9-digit national pastes (e.g. "+94 771234567" -> "0771234567")
+ * so pasted international numbers & checkout redirect links seamlessly match the 10-digit format.
+ */
+function parseTrackMobileInput(
+  rawValue: string,
+  currentCode = '+94',
+  isFromPasteOrUrl = false
+): { mobile: string; detectedCode?: string } {
+  const raw = String(rawValue || '').trim();
+  if (!raw) return { mobile: '' };
+
+  const compact = raw.replace(/[\s\-()]/g, '');
+  const hasPlus = compact.startsWith('+');
+  const hasDoubleZero = !hasPlus && /^00\d/.test(compact);
+
+  // 1. Explicit international prefix ("+94...", "0094...", "+44...", etc.)
+  if (hasPlus || hasDoubleZero) {
+    const allDigits = compact.replace(/\D/g, '');
+    const intlDigits = hasDoubleZero ? allDigits.slice(2) : allDigits;
+
+    for (const item of SORTED_DIAL_CODES) {
+      const codeDigits = item.code.slice(1);
+      if (intlDigits.startsWith(codeDigits)) {
+        let remainder = intlDigits.slice(codeDigits.length);
+        if (remainder.length >= 7) {
+          if (item.code === '+94' && remainder.length === 9 && !remainder.startsWith('0')) {
+            remainder = `0${remainder}`;
+          }
+          return {
+            mobile: remainder.slice(0, 10),
+            detectedCode: item.code,
+          };
+        }
+      }
+    }
+  }
+
+  // 2. Digits-only extraction
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return { mobile: '' };
+
+  // 2a. Sri Lanka pasted/typed with leading "94" (e.g. "94771234567" -> "0771234567")
+  if (currentCode === '+94' && digits.startsWith('94') && digits.length >= 11) {
+    let remainder = digits.slice(2);
+    if (remainder.length === 9 && !remainder.startsWith('0')) {
+      remainder = `0${remainder}`;
+    }
+    return { mobile: remainder.slice(0, 10) };
+  }
+
+  // 2b. Sri Lanka 9-digit national number coming from URL/paste (e.g. ?mobile=771234567 -> 0771234567)
+  if (isFromPasteOrUrl && currentCode === '+94' && digits.length === 9 && !digits.startsWith('0')) {
+    return { mobile: `0${digits}` };
+  }
+
+  // 2c. Other country pasted as "<countryCode><10-digit-number>" without "+"
+  const currentCodeDigits = currentCode.replace(/\D/g, '');
+  if (
+    currentCode !== '+94' &&
+    currentCodeDigits &&
+    digits.startsWith(currentCodeDigits) &&
+    digits.length === currentCodeDigits.length + 10
+  ) {
+    return { mobile: digits.slice(currentCodeDigits.length) };
+  }
+
+  // Standard typing: strict digits-only, max 10 digits
+  return { mobile: digits.slice(0, 10) };
+}
+
+function buildApiMobileParam(mobileCode: string, localDigits: string): string {
+  const cleanDigits = localDigits.replace(/\D/g, '');
+  if (!cleanDigits) return '';
+  const withoutLeadingZero = cleanDigits.replace(/^0+/, '');
+  return `${mobileCode}${withoutLeadingZero || cleanDigits}`;
+}
+
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; border: string }> = {
   pending: { label: 'Order Received', color: '#8b6914', bg: 'rgba(139,105,20,0.08)', border: 'rgba(139,105,20,0.25)' },
   processing: { label: 'Processing & Artisan Assembly', color: '#1d4ed8', bg: 'rgba(29,78,216,0.08)', border: 'rgba(29,78,216,0.25)' },
@@ -93,10 +201,13 @@ function OrderTrackingContent() {
   const searchParams = useSearchParams();
 
   const urlRef = searchParams.get('ref')?.trim() || '';
-  const urlMobile = searchParams.get('mobile')?.trim() || searchParams.get('phone')?.trim() || '';
+  const urlMobileRaw = searchParams.get('mobile')?.trim() || searchParams.get('phone')?.trim() || '';
+  const initialParsedMobile = parseTrackMobileInput(urlMobileRaw, '+94', true);
 
   const [orderRef, setOrderRef] = useState(urlRef ? urlRef.toUpperCase() : '');
-  const [mobile, setMobile] = useState(urlMobile || '');
+  const [mobileCode, setMobileCode] = useState(initialParsedMobile.detectedCode || '+94');
+  const [mobile, setMobile] = useState(initialParsedMobile.mobile || '');
+  const [mobileFieldError, setMobileFieldError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [order, setOrder] = useState<OrderData | null>(null);
@@ -107,24 +218,39 @@ function OrderTrackingContent() {
   // Synchronize state if search parameters change in URL
   useEffect(() => {
     if (urlRef && !orderRef) setOrderRef(urlRef.toUpperCase());
-    if (urlMobile && !mobile) setMobile(urlMobile);
-  }, [urlRef, urlMobile]);
+    if (urlMobileRaw && !mobile) {
+      const parsed = parseTrackMobileInput(urlMobileRaw, mobileCode, true);
+      if (parsed.detectedCode) setMobileCode(parsed.detectedCode);
+      if (parsed.mobile) setMobile(parsed.mobile);
+    }
+  }, [urlRef, urlMobileRaw]);
 
   // Execute tracking query
-  const executeTrack = async (targetRef?: string, targetMob?: string) => {
+  const executeTrack = async (targetRef?: string, targetMob?: string, targetCode?: string) => {
     const ref = (targetRef !== undefined ? targetRef : orderRef).trim().toUpperCase();
-    const mob = (targetMob !== undefined ? targetMob : mobile).trim();
+    const activeCode = targetCode !== undefined ? targetCode : mobileCode;
+    const rawMob = (targetMob !== undefined ? targetMob : mobile).trim();
+    const digitsOnly = rawMob.replace(/\D/g, '');
 
     setError('');
+    setMobileFieldError('');
 
     if (!ref) {
       setError('Please enter your order reference number.');
       return;
     }
 
-    // If no mobile provided and user is not signed in, prompt for mobile
-    if (!mob && !user?.id) {
-      setError('Please enter your registered mobile number to verify your order.');
+    // Validate mobile number: required for guests, and whenever provided must be strictly 10 digits (numbers only)
+    if (!digitsOnly && !user?.id) {
+      setMobileFieldError('Please enter your 10-digit registered mobile number.');
+      setError('Please enter your 10-digit registered mobile number to verify your order.');
+      return;
+    }
+
+    if (digitsOnly && !/^\d{10}$/.test(digitsOnly)) {
+      const msg = 'Mobile number must be exactly 10 digits (numbers only, e.g. 0771234567).';
+      setMobileFieldError(msg);
+      setError(msg);
       return;
     }
 
@@ -132,10 +258,13 @@ function OrderTrackingContent() {
     try {
       const params = new URLSearchParams();
       params.set('ref', ref);
-      if (mob) params.set('mobile', mob);
-      if (user?.id) params.set('clerkId', user.id);
+      if (digitsOnly) {
+        params.set('mobile', buildApiMobileParam(activeCode, digitsOnly));
+      }
 
-      const res = await fetch(`/api/orders/guest-track?${params.toString()}`);
+      const res = await fetch(`/api/orders/guest-track?${params.toString()}`, {
+        credentials: 'include',
+      });
       const data = await res.json();
       if (data.success && data.data) {
         setOrder(data.data);
@@ -143,7 +272,9 @@ function OrderTrackingContent() {
           setOrderRef(data.data.orderRef);
         }
         if (data.data.mobile) {
-          setMobile(data.data.mobile);
+          const parsedReturned = parseTrackMobileInput(data.data.mobile, activeCode, true);
+          if (parsedReturned.detectedCode) setMobileCode(parsedReturned.detectedCode);
+          if (parsedReturned.mobile) setMobile(parsedReturned.mobile);
         }
         // Smooth scroll to tracking results card
         setTimeout(() => {
@@ -166,13 +297,60 @@ function OrderTrackingContent() {
     // Once Clerk auth is resolved (isLoaded), attempt automatic tracking
     if (isLoaded) {
       hasAutoTrackedRef.current = true;
-      executeTrack(urlRef, urlMobile);
+      const parsed = parseTrackMobileInput(urlMobileRaw, '+94', true);
+      executeTrack(urlRef, parsed.mobile, parsed.detectedCode || '+94');
     }
-  }, [urlRef, urlMobile, isLoaded]);
+  }, [urlRef, urlMobileRaw, isLoaded]);
 
   const handleTrack = async (e: React.FormEvent) => {
     e.preventDefault();
     executeTrack();
+  };
+
+  const handleMobileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    const isLikelyPaste = raw.length - mobile.length > 2 || raw.includes('+') || raw.startsWith('00');
+    const parsed = parseTrackMobileInput(raw, mobileCode, isLikelyPaste);
+    if (parsed.detectedCode) {
+      setMobileCode(parsed.detectedCode);
+    }
+    setMobile(parsed.mobile);
+    if (mobileFieldError) setMobileFieldError('');
+    if (error) setError('');
+  };
+
+  const handleMobilePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text') || '';
+    const parsed = parseTrackMobileInput(pasted, mobileCode, true);
+    if (parsed.detectedCode) {
+      setMobileCode(parsed.detectedCode);
+    }
+    setMobile(parsed.mobile);
+    if (mobileFieldError) setMobileFieldError('');
+    if (error) setError('');
+  };
+
+  const handleMobileKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Allow navigation, editing shortcuts (Ctrl/Cmd+A/C/V/X), and digits only
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const allowedKeys = [
+      'Backspace',
+      'Delete',
+      'Tab',
+      'Enter',
+      'Escape',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowUp',
+      'ArrowDown',
+      'Home',
+      'End',
+    ];
+    if (allowedKeys.includes(e.key)) return;
+    if (!/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+    }
   };
 
   const handleCopyRef = () => {
@@ -187,7 +365,12 @@ function OrderTrackingContent() {
     if (!order) return;
     const isBank = order.paymentMethod === 'bank_transfer' || (order.paymentMethod || '').toLowerCase().includes('bank');
     const isPaid = order.paymentStatus === 'paid';
-    const resolvedMobile = mobile || order.customerMobile || order.guestMobile || `${order.shippingAddress?.mobileCode || ''} ${order.shippingAddress?.mobile || ''}`.trim() || order.shippingAddress?.mobile || 'N/A';
+    const resolvedMobile =
+      order.customerMobile ||
+      order.guestMobile ||
+      order.mobile ||
+      `${order.shippingAddress?.mobileCode || ''} ${order.shippingAddress?.mobile || ''}`.trim() ||
+      (mobile ? `${mobileCode} ${mobile}` : 'N/A');
 
     generateReceiptPdf({
       orderRef: order.orderRef,
@@ -275,6 +458,50 @@ function OrderTrackingContent() {
         .track-input::placeholder {
           color: rgba(20, 20, 20, 0.38);
         }
+        .track-input-error {
+          border-color: #b91c1c !important;
+          background: #fff9f9 !important;
+        }
+        .track-phone-group {
+          display: flex;
+          align-items: stretch;
+          gap: 10px;
+          width: 100%;
+        }
+        .track-dial-select {
+          width: 138px;
+          flex-shrink: 0;
+          box-sizing: border-box;
+          background-color: #F8F7F4;
+          border: 1px solid rgba(20, 20, 20, 0.12);
+          border-radius: 6px;
+          padding: 14px 32px 14px 12px;
+          font-family: 'Jost', sans-serif;
+          font-size: 13.5px;
+          font-weight: 500;
+          color: #141414;
+          outline: none;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          appearance: none;
+          -webkit-appearance: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b6914' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 11px center;
+        }
+        .track-dial-select:focus {
+          border-color: #141414;
+          background-color: #ffffff;
+          box-shadow: 0 0 0 3px rgba(20, 20, 20, 0.06);
+        }
+        .track-phone-meta {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          margin-top: 7px;
+          font-size: 11.5px;
+        }
 
         .track-label {
           display: flex;
@@ -338,6 +565,9 @@ function OrderTrackingContent() {
         @media (max-width: 640px) {
           .track-page-container { padding: 30px 14px 60px; }
           .track-card { padding: 24px 18px; border-radius: 10px; }
+          .track-phone-group { gap: 8px; }
+          .track-dial-select { width: 116px; padding: 13px 26px 13px 10px; font-size: 12.5px; }
+          .track-input { padding: 13px 12px; }
         }
       `}</style>
 
@@ -369,7 +599,7 @@ function OrderTrackingContent() {
 
           {/* 🌟 SEARCH FORM CARD */}
           <div className="track-card" style={{ marginBottom: 28 }}>
-            <form onSubmit={handleTrack}>
+            <form onSubmit={handleTrack} noValidate>
               <div style={{ marginBottom: 20 }}>
                 <label className="track-label">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b6914" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -388,22 +618,71 @@ function OrderTrackingContent() {
               </div>
 
               <div>
-                <label className="track-label">
+                <label className="track-label" htmlFor="track-mobile-input">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8b6914" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
                   </svg>
                   Registered Mobile Number *
                 </label>
-                <input
-                  className="track-input"
-                  value={mobile}
-                  onChange={e => setMobile(e.target.value)}
-                  placeholder="e.g. 711234567 or +94711234567"
-                  type="tel"
-                />
+                <div className="track-phone-group">
+                  <select
+                    aria-label="Country dial code"
+                    className="track-dial-select"
+                    value={mobileCode}
+                    onChange={(e) => {
+                      setMobileCode(e.target.value);
+                      if (mobileFieldError) setMobileFieldError('');
+                      if (error) setError('');
+                    }}
+                  >
+                    {DIAL_CODES.map((d) => (
+                      <option key={d.code} value={d.code}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    id="track-mobile-input"
+                    className={`track-input${mobileFieldError ? ' track-input-error' : ''}`}
+                    style={{ flex: 1, minWidth: 0, letterSpacing: '0.06em', fontVariantNumeric: 'tabular-nums' }}
+                    value={mobile}
+                    onChange={handleMobileChange}
+                    onPaste={handleMobilePaste}
+                    onKeyDown={handleMobileKeyDown}
+                    placeholder={
+                      DIAL_CODES.find((d) => d.code === mobileCode)?.placeholder || '0771234567'
+                    }
+                    type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]{10}"
+                    maxLength={10}
+                    autoComplete="tel-national"
+                    aria-invalid={Boolean(mobileFieldError)}
+                  />
+                </div>
+                <div className="track-phone-meta">
+                  <span style={{ color: mobileFieldError ? '#b91c1c' : 'rgba(20, 20, 20, 0.5)' }}>
+                    {mobileFieldError || '10-digit mobile number, digits only'}
+                  </span>
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      fontVariantNumeric: 'tabular-nums',
+                      whiteSpace: 'nowrap',
+                      color:
+                        mobile.length === 10
+                          ? '#0f766e'
+                          : mobileFieldError
+                            ? '#b91c1c'
+                            : 'rgba(20, 20, 20, 0.45)',
+                    }}
+                  >
+                    {mobile.length === 10 ? '✓ 10 / 10' : `${mobile.length} / 10`}
+                  </span>
+                </div>
               </div>
 
-              {error && (
+              {error && error !== mobileFieldError && (
                 <div style={{
                   marginTop: 18, background: 'rgba(185,28,28,0.05)',
                   border: '1px solid rgba(185,28,28,0.2)', borderRadius: 12,

@@ -1,14 +1,21 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
+import { getClientIp } from '@/lib/clientIp';
 import { validateAndConsumeCouponForOrder } from '@/lib/couponHelper';
 import {
-  decrementStockForOrderItems,
   OrderValidationError,
   resolveOrderItemsFromDb,
   sanitizeOrderText as sanitize,
 } from '@/lib/orderFulfillment';
+
+// Rate limit guest bank-transfer submissions: max 8 orders per hour per IP
+const guestOrderLimiter = new RateLimiterMemory({
+  points: 8,
+  duration: 3600,
+});
 
 // ── Validate email format ──────────────────────────────────────────────────
 function isValidEmail(email: string): boolean {
@@ -22,6 +29,17 @@ function isValidMobile(mobile: string): boolean {
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    try {
+      await guestOrderLimiter.consume(ip);
+    } catch (rlErr: any) {
+      const retrySecs = Math.max(1, Math.round((rlErr?.msBeforeNext || 60000) / 1000));
+      return NextResponse.json(
+        { success: false, error: 'Too many order attempts. Please wait before trying again.' },
+        { status: 429, headers: { 'Retry-After': String(retrySecs) } }
+      );
+    }
+
     await connectDB();
 
     const body = await req.json();
@@ -126,8 +144,8 @@ export async function POST(req: NextRequest) {
         ? customOrderRef.trim().toUpperCase()
         : `WG-${uid}`;
 
-    // ── 7. Atomically decrement stock ───────────────────────────────────────
-    await decrementStockForOrderItems(validatedItems);
+    // ── 7. Stock is NOT deducted yet for direct bank transfers ──────────────
+    // Inventory is committed ONLY once an admin verifies & confirms the payment receipt.
 
     // ── 8. Sanitize shipping address ────────────────────────────────────────
     const safeAddress = {
@@ -164,7 +182,7 @@ export async function POST(req: NextRequest) {
       paymentProvider: 'bank_transfer',
       paymentStatus: 'pending',
       checkoutSource: checkoutSource === 'guest_cart' ? 'guest_cart' : 'guest_buy_now',
-      inventoryCommitted: true,
+      inventoryCommitted: false,
       couponCommitted: true,
     });
 

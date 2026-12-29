@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { getVerifiedClerkUserId } from '@/lib/clerkAuth';
 import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
@@ -7,12 +8,17 @@ import Product from '@/lib/models/Product';
 import Customer from '@/lib/models/Customer';
 import { validateAndConsumeCouponForOrder } from '@/lib/couponHelper';
 import {
-  decrementStockForOrderItems,
   isPlacedOrder,
   OrderValidationError,
   reconcilePaymentsLkOrders,
   resolveOrderItemsFromDb,
 } from '@/lib/orderFulfillment';
+
+// Rate limit member bank-transfer submissions: max 12 orders per hour per user
+const memberBankOrderLimiter = new RateLimiterMemory({
+  points: 12,
+  duration: 3600,
+});
 
 export async function GET(req: NextRequest) {
   try {
@@ -115,6 +121,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    try {
+      await memberBankOrderLimiter.consume(userId);
+    } catch (rlErr: any) {
+      const retrySecs = Math.max(1, Math.round((rlErr?.msBeforeNext || 60000) / 1000));
+      return NextResponse.json(
+        { success: false, error: 'Too many order attempts. Please wait before trying again.' },
+        { status: 429, headers: { 'Retry-After': String(retrySecs) } }
+      );
+    }
+
     if (typeof clerkId === 'string' && clerkId && clerkId !== userId) {
       return NextResponse.json(
         { success: false, error: 'Account session mismatch.' },
@@ -161,8 +177,8 @@ export async function POST(req: NextRequest) {
       finalTotal,
     } = couponResult;
 
-    // 3. Decrement stock atomically after coupon verification
-    await decrementStockForOrderItems(validatedItems);
+    // 3. Stock is NOT deducted at placement for direct bank transfers.
+    //    Inventory is committed ONLY once an admin verifies & confirms the payment receipt.
 
     const safeSuffix = crypto.randomBytes(4).toString('hex').toUpperCase();
     const orderRef =
@@ -216,7 +232,7 @@ export async function POST(req: NextRequest) {
       paymentProvider: 'bank_transfer',
       paymentStatus: 'pending',
       checkoutSource: checkoutSource === 'buy_now' ? 'buy_now' : 'cart',
-      inventoryCommitted: true,
+      inventoryCommitted: false,
       couponCommitted: true,
     });
 

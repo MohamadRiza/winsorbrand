@@ -3,7 +3,8 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import Product from '@/lib/models/Product';
 import { verifyPermissions } from '@/lib/authHelper';
-import { enrichOrdersForAdmin } from '@/lib/orderFulfillment';
+import { decrementStockForOrderItems, enrichOrdersForAdmin } from '@/lib/orderFulfillment';
+import { IOrderItem } from '@/types';
 
 export async function PATCH(
   req: NextRequest,
@@ -91,6 +92,30 @@ export async function PATCH(
           }
         })
       );
+      order.inventoryCommitted = false;
+    }
+
+    // If admin manually confirms a bank_transfer order as 'paid' via order update,
+    // atomically commit inventory ONCE when not yet committed (and order is not cancelled)
+    const effectiveStatus = status || order.status;
+    if (
+      order.paymentMethod === 'bank_transfer' &&
+      paymentStatus === 'paid' &&
+      effectiveStatus !== 'cancelled' &&
+      order.inventoryCommitted === false
+    ) {
+      const inventoryClaim = await Order.findOneAndUpdate(
+        { _id: order._id, inventoryCommitted: false },
+        { $set: { inventoryCommitted: true } },
+        { new: true }
+      );
+      if (inventoryClaim) {
+        await decrementStockForOrderItems(order.items as IOrderItem[]);
+        order.inventoryCommitted = true;
+      }
+      if (!order.paidAt) {
+        order.paidAt = new Date();
+      }
     }
 
     if (status) {

@@ -2,14 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import { verifyPermissions } from '@/lib/authHelper';
-import { enrichOrdersForAdmin } from '@/lib/orderFulfillment';
+import { decrementStockForOrderItems, enrichOrdersForAdmin } from '@/lib/orderFulfillment';
+import { IOrderItem } from '@/types';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // PATCH /api/admin/orders/[id]/verify-receipt
 //
 // Admin-only endpoint to confirm or reject a bank transfer receipt.
-// - Approve: Marks order as paymentStatus = 'paid' and (if pending) status = 'processing'.
-// - Reject: Marks order as paymentStatus = 'failed'.
+// - Approve: Atomically deducts inventory (if not yet committed), marks order as
+//   paymentStatus = 'paid' with paidAt, and advances pending -> processing.
+// - Reject: Marks order as paymentStatus = 'failed' without deducting stock.
 // Protected by orders_manage permission.
 // ──────────────────────────────────────────────────────────────────────────────
 
@@ -26,7 +28,7 @@ export async function PATCH(
     await connectDB();
     const { id } = await params;
 
-    if (!id || id.length !== 24) {
+    if (!id || !/^[a-fA-F0-9]{24}$/.test(id)) {
       return NextResponse.json(
         { success: false, error: 'Invalid order ID.' },
         { status: 400 }
@@ -53,10 +55,23 @@ export async function PATCH(
     const action = body.action || 'approve';
 
     if (action === 'reject') {
+      if (order.paymentStatus === 'paid') {
+        return NextResponse.json(
+          { success: false, error: 'Cannot reject a bank transfer order that is already verified as paid.' },
+          { status: 409 }
+        );
+      }
       order.paymentStatus = 'failed';
       await order.save();
     } else {
       // Approve action
+      if (order.status === 'cancelled') {
+        return NextResponse.json(
+          { success: false, error: 'Cannot approve receipt for a cancelled order.' },
+          { status: 400 }
+        );
+      }
+
       if (order.paymentStatus === 'paid') {
         return NextResponse.json(
           { success: false, error: 'This bank transfer order has already been verified and marked as paid.' },
@@ -64,7 +79,23 @@ export async function PATCH(
         );
       }
 
+      // Atomically commit inventory ONCE when admin confirms the bank transfer receipt
+      if (order.inventoryCommitted === false) {
+        const inventoryClaim = await Order.findOneAndUpdate(
+          { _id: order._id, inventoryCommitted: false },
+          { $set: { inventoryCommitted: true } },
+          { new: true }
+        );
+        if (inventoryClaim) {
+          await decrementStockForOrderItems(order.items as IOrderItem[]);
+          order.inventoryCommitted = true;
+        }
+      }
+
       order.paymentStatus = 'paid';
+      if (!order.paidAt) {
+        order.paidAt = new Date();
+      }
       // If currently in pending status, advance to processing for dispatch preparation
       if (order.status === 'pending') {
         order.status = 'processing';

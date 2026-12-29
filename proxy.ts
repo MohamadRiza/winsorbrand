@@ -3,6 +3,22 @@ import { getExpectedClerkIssuerHost } from '@/lib/clerkIssuer';
 import { NextRequest, NextResponse, NextFetchEvent } from 'next/server';
 import { verifyAccessToken } from '@/lib/jwt';
 
+// Restrict post-login redirect targets strictly to internal /admin paths (blocks open redirects)
+function getSafeAdminRedirect(raw: string | null): string {
+  if (!raw) return '/admin/dashboard';
+  const trimmed = raw.trim();
+  if (
+    trimmed.startsWith('/admin') &&
+    !trimmed.startsWith('//') &&
+    !trimmed.includes('\\') &&
+    !trimmed.includes('\r') &&
+    !trimmed.includes('\n')
+  ) {
+    return trimmed;
+  }
+  return '/admin/dashboard';
+}
+
 // Custom admin route checking
 async function handleAdminAuth(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -14,7 +30,7 @@ async function handleAdminAuth(req: NextRequest) {
     if (accessToken) {
       const payload = verifyAccessToken(accessToken);
       if (payload) {
-        const returnTo = req.nextUrl.searchParams.get('redirect') || '/admin/dashboard';
+        const returnTo = getSafeAdminRedirect(req.nextUrl.searchParams.get('redirect'));
         return NextResponse.redirect(new URL(returnTo, req.url));
       }
     }
@@ -49,7 +65,7 @@ async function handleAdminAuth(req: NextRequest) {
 
   // ✅ PROTECT admin API routes
   if (pathname.startsWith('/api/admin')) {
-    if (['/api/admin/login', '/api/admin/logout', '/api/admin/debug'].includes(pathname)) {
+    if (['/api/admin/login', '/api/admin/logout'].includes(pathname)) {
       return NextResponse.next();
     }
 

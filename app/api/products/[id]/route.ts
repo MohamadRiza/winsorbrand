@@ -22,19 +22,34 @@ export async function GET(
 
   try {
     await connectDB();
-    if (!id || id.length !== 24) {
+    if (!id || !/^[a-fA-F0-9]{24}$/.test(id)) {
       return NextResponse.json(
         { success: false, error: 'Invalid product ID' },
         { status: 400 }
       );
     }
-    const product = await Product.findById(id);
+    const product: any = await Product.findById(id).lean();
 
     if (!product) {
       return NextResponse.json(
         { success: false, error: 'Not found' },
         { status: 404 }
       );
+    }
+
+    // Hide inactive/draft products from public visitors; allow authenticated admin/staff
+    if (product.isActive === false) {
+      let allowInactive = false;
+      if (req.cookies.get('admin_access_token')?.value) {
+        const auth = await verifyPermissions(req);
+        allowInactive = auth.authorized;
+      }
+      if (!allowInactive) {
+        return NextResponse.json(
+          { success: false, error: 'Not found' },
+          { status: 404 }
+        );
+      }
     }
 
     return NextResponse.json({ success: true, data: product });

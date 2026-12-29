@@ -3,47 +3,50 @@
 // Returns average rating and review count for each product
 
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Review from '@/lib/models/Review';
 
+const MAX_PRODUCT_IDS = 150;
+
 export async function GET(req: NextRequest) {
   try {
-    await connectDB();
     const idsParam = req.nextUrl.searchParams.get('ids');
     if (!idsParam) {
       return NextResponse.json({ success: false, error: 'No product IDs provided' }, { status: 400 });
     }
 
-    const ids = idsParam.split(',').filter(Boolean);
-    if (ids.length === 0) {
+    const rawIds = idsParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => /^[a-fA-F0-9]{24}$/.test(s));
+
+    const uniqueIds = Array.from(new Set(rawIds)).slice(0, MAX_PRODUCT_IDS);
+    if (uniqueIds.length === 0) {
       return NextResponse.json({ success: true, data: {} });
     }
+
+    await connectDB();
+
+    const objectIds = uniqueIds.map((id) => new mongoose.Types.ObjectId(id));
 
     // Aggregate average rating and count per product in one DB query
     const agg = await Review.aggregate([
       {
         $match: {
-          productId: { $in: ids.map(id => {
-            try {
-              const mongoose = require('mongoose');
-              return new mongoose.Types.ObjectId(id);
-            } catch {
-              return id;
-            }
-          })},
+          productId: { $in: objectIds },
           status: 'approved',
-        }
+        },
       },
       {
         $group: {
           _id: { $toString: '$productId' },
           averageRating: { $avg: '$rating' },
           reviewCount: { $sum: 1 },
-        }
-      }
+        },
+      },
     ]);
 
-    // Build a map: productId -> { averageRating, reviewCount }
     const ratingsMap: Record<string, { averageRating: number; reviewCount: number }> = {};
     for (const item of agg) {
       ratingsMap[item._id] = {
@@ -55,6 +58,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, data: ratingsMap });
   } catch (error: any) {
     console.error('Bulk ratings fetch error:', error);
-    return NextResponse.json({ success: false, error: error?.message || 'Server error' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Server error' }, { status: 500 });
   }
 }
