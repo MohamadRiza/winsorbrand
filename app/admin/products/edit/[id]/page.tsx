@@ -10,6 +10,19 @@ import WinsorLoader from '@/components/WinsorLoader';
 
 const EMPTY_ASSET: CloudinaryAsset = { url: '', publicId: '' };
 
+const sanitizePriceInput = (raw: string): string => {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  if (!cleaned) return '';
+  const [intPart, ...rest] = cleaned.split('.');
+  const normalizedInt = intPart.replace(/^0+(?=\d)/, '');
+  return rest.length > 0 ? `${normalizedInt || '0'}.${rest.join('').slice(0, 2)}` : normalizedInt;
+};
+
+const sanitizeQtyInput = (raw: string): number => {
+  const digits = raw.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+  return digits ? Number(digits) : 0;
+};
+
 interface StagedGalleryItem {
   id: string;
   file: File | null;
@@ -70,7 +83,7 @@ export default function EditProductPage() {
     brand: 'Winsor' as const,
     modelNo: '',
     watchShape: 'Round',
-    price: 0,
+    price: '',
     description: '',
     warranty: '1_year' as WarrantyOption,
     specifications: {} as Record<string, string>,
@@ -175,7 +188,7 @@ export default function EditProductPage() {
         brand: product.brand || 'Winsor',
         modelNo: product.modelNo || '',
         watchShape: product.watchShape || (detectedAccessory ? '' : 'Round'),
-        price: product.price || 0,
+        price: product.price !== undefined && product.price !== null && Number(product.price) > 0 ? String(product.price) : '',
         description: product.description || '',
         warranty: product.warranty || '1_year',
         specifications: product.specifications || {},
@@ -263,7 +276,7 @@ export default function EditProductPage() {
           title: formData.title,
           modelNo: formData.modelNo,
           watchShape: formData.watchShape,
-          price: formData.price,
+          price: Number(formData.price) || 0,
           warranty: formData.warranty,
           specifications: formData.specifications,
           targetGender: targetGender,
@@ -477,8 +490,9 @@ export default function EditProductPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.title?.trim() || !formData.modelNo?.trim() || !formData.price) {
-      toast.error('Please fill in all required fields');
+    const parsedPrice = Number(formData.price);
+    if (!formData.title?.trim() || !formData.modelNo?.trim() || !Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      toast.error('Please fill in all required fields with a valid price');
       return;
     }
     if (!thumbnailItem.file && !thumbnailItem.asset.url) {
@@ -657,6 +671,7 @@ export default function EditProductPage() {
       }
       const payload = {
         ...formData,
+        price: parsedPrice,
         productType: editingAccessory ? 'accessory' : 'watch',
         accessoryCategory: editingAccessory ? formData.accessoryCategory : '',
         watchShape: editingAccessory ? '' : (formData.watchShape || 'Round'),
@@ -844,12 +859,12 @@ export default function EditProductPage() {
                 Price (LKR) *
               </label>
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={formData.price}
-                onChange={(e) => setFormData(prev => ({ ...prev, price: Number(e.target.value) }))}
-                placeholder="0"
+                onChange={(e) => setFormData(prev => ({ ...prev, price: sanitizePriceInput(e.target.value) }))}
+                placeholder="e.g. 25000"
                 required
-                min="0"
                 className="w-full px-4 py-2.5 bg-[#fbf9f4] border border-[#1a1209]/15 rounded-lg text-[#1a1209] placeholder-[#1a1209]/30 focus:outline-none focus:border-[#8B6914] focus:ring-2 focus:ring-[#8B6914]/20 transition font-['Jost'] text-sm"
               />
             </div>
@@ -1041,11 +1056,12 @@ export default function EditProductPage() {
                         Quantity
                       </label>
                       <input
-                        type="number"
-                        value={variant.qty}
-                        onChange={(e) => updateColorVariant(idx, 'qty', Number(e.target.value))}
-                        min="0"
-                        className="w-full px-3 py-2 bg-white border border-[#1a1209]/15 rounded text-sm text-[#1a1209]"
+                        type="text"
+                        inputMode="numeric"
+                        value={variant.qty === 0 ? '' : String(variant.qty)}
+                        onChange={(e) => updateColorVariant(idx, 'qty', sanitizeQtyInput(e.target.value))}
+                        placeholder="0"
+                        className="w-full px-3 py-2 bg-white border border-[#1a1209]/15 rounded text-sm text-[#1a1209] placeholder-[#1a1209]/30"
                       />
                     </div>
                     <div className="flex items-end">
