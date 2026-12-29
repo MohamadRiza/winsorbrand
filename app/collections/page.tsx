@@ -684,6 +684,121 @@ export default function CollectionsPage() {
           transform: translateX(2px);
         }
 
+        /* ── FULL-WIDTH ACCESSORIES FEATURE BANNER (SPANS UNDER 4 CARDS) ── */
+        .gender-accessories-banner {
+          grid-column: 1 / -1;
+          position: relative;
+          min-height: 214px;
+          border-radius: 10px;
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          text-decoration: none;
+          background: #0D0B09;
+          border: 1px solid rgba(197, 160, 89, 0.28);
+          box-shadow: 0 10px 28px rgba(20, 16, 10, 0.1);
+          transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94), border-color 0.3s, box-shadow 0.35s;
+        }
+        .gender-accessories-banner:hover {
+          transform: translateY(-4px);
+          border-color: #D4AF63;
+          box-shadow: 0 20px 44px rgba(20, 16, 10, 0.18);
+        }
+        .gender-acc-media {
+          position: absolute;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          width: 60%;
+          overflow: hidden;
+          z-index: 0;
+        }
+        .gender-acc-img {
+          transition: transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+        .gender-accessories-banner:hover .gender-acc-img {
+          transform: scale(1.05);
+        }
+        .gender-acc-scrim {
+          position: absolute;
+          inset: 0;
+          z-index: 1;
+          pointer-events: none;
+          background:
+            linear-gradient(90deg, #0D0B09 0%, #0D0B09 39%, rgba(13, 11, 9, 0.86) 49%, rgba(13, 11, 9, 0.32) 66%, rgba(13, 11, 9, 0.08) 100%),
+            linear-gradient(180deg, rgba(13, 11, 9, 0.12) 0%, rgba(13, 11, 9, 0) 45%, rgba(13, 11, 9, 0.45) 100%);
+        }
+        .gender-acc-content {
+          position: relative;
+          z-index: 2;
+          padding: 28px 36px;
+          max-width: 540px;
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        .gender-acc-content h2 {
+          font-family: 'Cormorant Garamond', serif;
+          font-size: clamp(26px, 2.4vw, 34px);
+          font-weight: 500;
+          margin: 0 0 6px;
+          letter-spacing: 0.06em;
+          color: #FFFFFF;
+          line-height: 1.1;
+        }
+        .gender-acc-content .gender-acc-sub {
+          font-size: 13px;
+          color: rgba(255, 255, 255, 0.78);
+          font-weight: 300;
+          letter-spacing: 0.02em;
+          line-height: 1.45;
+          margin-bottom: 14px;
+        }
+        .gender-acc-tags {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 7px;
+        }
+        .gender-acc-tag {
+          font-size: 9.5px;
+          font-weight: 600;
+          letter-spacing: 0.14em;
+          text-transform: uppercase;
+          color: #F2D27C;
+          background: rgba(212, 175, 99, 0.1);
+          border: 1px solid rgba(212, 175, 99, 0.3);
+          padding: 4px 11px;
+          border-radius: 999px;
+        }
+        .gender-acc-cta {
+          position: relative;
+          z-index: 2;
+          margin-right: 30px;
+          align-self: flex-end;
+          margin-bottom: 24px;
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          padding: 10px 18px 10px 20px;
+          border-radius: 999px;
+          background: rgba(14, 12, 9, 0.72);
+          border: 1px solid rgba(212, 175, 99, 0.45);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          color: #FFFFFF;
+          font-size: 10.5px;
+          font-weight: 600;
+          letter-spacing: 0.16em;
+          text-transform: uppercase;
+          transition: background 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+        }
+        .gender-accessories-banner:hover .gender-acc-cta {
+          background: linear-gradient(135deg, #A6843E 0%, #8B6914 100%);
+          border-color: #D4AF63;
+          transform: translateX(2px);
+        }
+
         /* ── ATTACHED BENEFITS / PROVENANCE BAR ── */
         @keyframes hero-benefits-marquee {
           0% {
@@ -1309,6 +1424,39 @@ export default function CollectionsPage() {
             width: 28px;
             height: 28px;
           }
+          .gender-accessories-banner {
+            min-height: 196px;
+            align-items: flex-end;
+          }
+          .gender-acc-media {
+            width: 100%;
+          }
+          .gender-acc-scrim {
+            background:
+              linear-gradient(to top, rgba(11, 9, 7, 0.94) 0%, rgba(11, 9, 7, 0.56) 44%, rgba(11, 9, 7, 0.12) 100%);
+          }
+          .gender-acc-content {
+            padding: 18px 18px 18px 18px;
+            max-width: calc(100% - 62px);
+          }
+          .gender-acc-content h2 {
+            font-size: 22px;
+            margin-bottom: 3px;
+          }
+          .gender-acc-content .gender-acc-sub {
+            font-size: 11.5px;
+            margin-bottom: 10px;
+          }
+          .gender-acc-cta {
+            margin: 0 14px 16px 0;
+            padding: 0;
+            width: 32px;
+            height: 32px;
+            justify-content: center;
+          }
+          .gender-acc-cta-label {
+            display: none;
+          }
           .capsule-filter-row {
             display: flex;
             flex-wrap: nowrap;
@@ -1409,6 +1557,30 @@ export default function CollectionsPage() {
             height: 24px;
             bottom: 12px;
             right: 10px;
+          }
+          .gender-accessories-banner {
+            min-height: 184px;
+          }
+          .gender-acc-content {
+            padding: 14px 14px 14px 14px;
+            max-width: calc(100% - 48px);
+          }
+          .gender-acc-content h2 {
+            font-size: 18.5px;
+            letter-spacing: 0.08em;
+          }
+          .gender-acc-content .gender-acc-sub {
+            font-size: 10.5px;
+            margin-bottom: 8px;
+          }
+          .gender-acc-tag {
+            font-size: 8.5px;
+            padding: 3px 8px;
+          }
+          .gender-acc-cta {
+            width: 28px;
+            height: 28px;
+            margin: 0 12px 14px 0;
           }
           .product-grid {
             grid-template-columns: repeat(2, 1fr);
@@ -1839,6 +2011,45 @@ export default function CollectionsPage() {
               </div>
               <div className="gender-header-arrow">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </div>
+            </Link>
+
+            {/* Full-Width Card 5: Accessories -> Redirects directly to /accessories */}
+            <Link
+              href="/accessories"
+              className="gender-accessories-banner"
+              aria-label="Explore Winsor Accessories — Belts, Wallets, Cardholders and Straps"
+            >
+              <div className="gender-acc-media">
+                <Image
+                  src="/accessories_hero_v3.webp"
+                  alt="Winsor Luxury Leather Belts, Wallets and Accessories"
+                  fill
+                  sizes="(max-width: 768px) 100vw, 840px"
+                  style={{ objectFit: 'cover', objectPosition: 'center center' }}
+                  className="gender-acc-img"
+                  loading="lazy"
+                />
+              </div>
+              <div className="gender-acc-scrim" aria-hidden="true" />
+              <div className="gender-acc-content">
+                <span className="gender-card-eyebrow">Lifestyle &amp; Leather Goods</span>
+                <h2>ACCESSORIES</h2>
+                <span className="gender-acc-sub">
+                  Full-grain leather belts, slim wallets, cardholders &amp; refined everyday essentials
+                </span>
+                <div className="gender-acc-tags" aria-hidden="true">
+                  <span className="gender-acc-tag">Belts</span>
+                  <span className="gender-acc-tag">Wallets</span>
+                  <span className="gender-acc-tag">For Him</span>
+                  <span className="gender-acc-tag">For Her</span>
+                </div>
+              </div>
+              <div className="gender-acc-cta">
+                <span className="gender-acc-cta-label">Explore Accessories</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
               </div>
             </Link>
           </div>

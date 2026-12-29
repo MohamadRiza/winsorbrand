@@ -27,6 +27,8 @@ interface WatchProduct {
   images?: CloudinaryAsset[];
   specifications?: any;
   description?: string;
+  featuredSection?: SectionKey;
+  featuredSectionLabel?: string;
 }
 
 interface Section {
@@ -203,10 +205,14 @@ function WatchCard({
   product,
   index,
   ratingData,
+  showCollectionTag = false,
+  ariaHidden = false,
 }: {
   product: WatchProduct;
   index: number;
   ratingData?: { averageRating: number; reviewCount: number };
+  showCollectionTag?: boolean;
+  ariaHidden?: boolean;
 }) {
   const { convertPrice } = useCurrency();
   const [cardHovered, setCardHovered] = useState(false);
@@ -259,10 +265,10 @@ function WatchCard({
 
     if (isFav) {
       updated = updated.filter(id => id !== product._id);
-      showWishlistToast({ added: false, title: product.title, image: product.thumbnail?.url, productId: product._id });
+      showWishlistToast({ added: false, title: product.title, image: product.thumbnail?.url, productId: product._id, href: getProductHref(product) });
     } else {
       updated = [...updated, product._id];
-      showWishlistToast({ added: true, title: product.title, image: product.thumbnail?.url, productId: product._id, price: product.price });
+      showWishlistToast({ added: true, title: product.title, image: product.thumbnail?.url, productId: product._id, price: product.price, href: getProductHref(product) });
     }
 
     localStorage.setItem('winsor_wishlist', JSON.stringify(updated));
@@ -329,9 +335,20 @@ function WatchCard({
   };
 
   const formattedSpecs = useMemo(() => formatWatchSpecs(product), [product]);
+  const collectionTagLabel = useMemo(() => {
+    if (!showCollectionTag) return null;
+    if (product.featuredSectionLabel) return product.featuredSectionLabel;
+    if (product.productType === 'accessory' || product.collectionSections?.includes('accessories')) return 'Accessories';
+    if (product.collectionSections?.includes('limited')) return 'Limited Edition';
+    if (product.collectionSections?.includes('new')) return 'New Arrivals';
+    if (product.collectionSections?.includes('sports')) return 'Sports';
+    if (product.collectionSections?.includes('luxury')) return 'Classic';
+    return 'Signature';
+  }, [product, showCollectionTag]);
 
   return (
     <div
+      aria-hidden={ariaHidden || undefined}
       style={{
         position: 'relative',
         display: 'flex',
@@ -564,6 +581,25 @@ function WatchCard({
           background: '#FFFFFF',
           borderTop: '1px solid rgba(20, 20, 20, 0.06)',
         }}>
+          {/* Collection Eyebrow Tag (shown in initial Curated Highlights mix) */}
+          {collectionTagLabel && (
+            <span style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontFamily: "'Jost', sans-serif",
+              fontSize: '9px',
+              fontWeight: 600,
+              letterSpacing: '0.18em',
+              textTransform: 'uppercase',
+              color: '#8B6914',
+              marginBottom: '5px',
+            }}>
+              <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#C5A059', display: 'inline-block', flexShrink: 0 }} />
+              {collectionTagLabel}
+            </span>
+          )}
+
           {/* Watch Title */}
           <h3 className="wn-watch-title" style={{
             fontFamily: "'Jost', sans-serif",
@@ -693,20 +729,42 @@ const CATEGORIES: CategoryCard[] = [
 ];
 
 export default function CollectionsSection() {
-  const [activeSection, setActiveSection] = useState<SectionKey>('sports');
+  // null = initial Curated Highlights mix (1 random item from each of the 5 collections);
+  // clicking any category card switches into that dedicated collection.
+  const [activeSection, setActiveSection] = useState<SectionKey | null>(null);
   const [products, setProducts] = useState<WatchProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [allProducts, setAllProducts] = useState<Partial<Record<SectionKey, WatchProduct[]>>>({});
   const allProductsRef = useRef<Partial<Record<SectionKey, WatchProduct[]>>>({});
+  const featuredProductsRef = useRef<WatchProduct[]>([]);
   const [ratingsMap, setRatingsMap] = useState<Record<string, { averageRating: number; reviewCount: number }>>({});
   const fallbackProductsRef = useRef<WatchProduct[]>([]);
   const fetchedRatingIdsRef = useRef<Set<string>>(new Set());
+  const sectionRootRef = useRef<HTMLElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const progressThumbRef = useRef<HTMLDivElement>(null);
 
-  const [scrollProgress, setScrollProgress] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
 
-  // Mobile check (used only for scroll button step distance)
+  // Auto-slideshow interaction, cached geometry & visibility refs
+  // (zero forced reflows and zero React re-renders on 60fps animation ticks)
+  const isHoveredRef = useRef(false);
+  const isTouchingRef = useRef(false);
+  const isInViewRef = useRef(false); // Starts false until IntersectionObserver confirms visible -> 0 main-thread cost during initial page load
+  const interactionPauseUntilRef = useRef(0);
+  const expectedScrollLeftRef = useRef(0);
+  const cycleWidthRef = useRef(0);
+  const maxScrollRef = useRef(0);
+  const pauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const pauseSlideshowFor = useCallback((durationMs: number) => {
+    interactionPauseUntilRef.current = Math.max(
+      interactionPauseUntilRef.current,
+      Date.now() + durationMs
+    );
+  }, []);
+
+  // Mobile check (used for scroll step distance & auto-slide speed)
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth <= 768);
     checkMobile();
@@ -760,8 +818,8 @@ export default function CollectionsSection() {
       .slice(0, 10);
   }, []);
 
-  // Fast 1-roundtrip mount fetch: fetch active 'sports' tab + home fallback in parallel,
-  // then prefetch remaining tabs quietly in the background after initial paint settles.
+  // Fast single-request mount fetch: fetch randomized 5-collection mix (1 Sports, 1 Classic, 1 Limited, 1 New, 1 Accessory).
+  // Only falls back to /api/products?home=true if the curated endpoint fails or returns empty.
   useEffect(() => {
     let cancelled = false;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -769,46 +827,43 @@ export default function CollectionsSection() {
     const loadInitial = async () => {
       try {
         setLoading(true);
-        const [sportsRes, fallbackRes] = await Promise.all([
-          fetch('/api/products/collections?section=sports&limit=10'),
-          fetch('/api/products?home=true'),
-        ]);
+        let featuredList: WatchProduct[] = [];
 
-        let fallbackList: WatchProduct[] = [];
-        if (fallbackRes.ok && fallbackRes.headers.get('content-type')?.includes('application/json')) {
-          const fbJson = await fallbackRes.json().catch(() => null);
-          if (fbJson?.success && Array.isArray(fbJson.data)) {
-            fallbackList = fbJson.data;
+        const featuredRes = await fetch('/api/products/collections?section=featured', { cache: 'no-store' });
+        if (featuredRes.ok && featuredRes.headers.get('content-type')?.includes('application/json')) {
+          const ftJson = await featuredRes.json().catch(() => null);
+          if (ftJson?.success && Array.isArray(ftJson.data) && ftJson.data.length > 0) {
+            featuredList = ftJson.data;
           }
         }
-        fallbackProductsRef.current = fallbackList;
 
-        let sportsList: WatchProduct[] = fallbackList
-          .filter((p) => p.productType !== 'accessory' && !p.collectionSections?.includes('accessories'))
-          .slice(0, 10);
-        if (sportsRes.ok && sportsRes.headers.get('content-type')?.includes('application/json')) {
-          const spJson = await sportsRes.json().catch(() => null);
-          if (spJson?.success && Array.isArray(spJson.data) && spJson.data.length > 0) {
-            sportsList = spJson.data;
+        // Only make the fallback request if the primary curated endpoint had no items
+        if (featuredList.length === 0) {
+          const fallbackRes = await fetch('/api/products?home=true');
+          if (fallbackRes.ok && fallbackRes.headers.get('content-type')?.includes('application/json')) {
+            const fbJson = await fallbackRes.json().catch(() => null);
+            if (fbJson?.success && Array.isArray(fbJson.data)) {
+              fallbackProductsRef.current = fbJson.data;
+              featuredList = fbJson.data.slice(0, 5);
+            }
           }
         }
 
         if (cancelled) return;
 
-        allProductsRef.current = { ...allProductsRef.current, sports: sportsList };
-        setAllProducts((prev) => ({ ...prev, sports: sportsList }));
-        setProducts(sportsList);
+        featuredProductsRef.current = featuredList;
+        setProducts(featuredList);
         setLoading(false);
 
-        // Fetch batched ratings for visible Sports cards (1 request instead of 10+)
-        fetchRatingsForProducts(sportsList);
+        // Fetch batched ratings for visible curated cards
+        fetchRatingsForProducts(featuredList);
 
-        // Prefetch the other 4 tabs quietly in parallel after mobile initial load settles
+        // Prefetch the 5 individual category tabs quietly after initial page load & LCP settle
         idleTimer = setTimeout(async () => {
           if (cancelled) return;
-          const remaining: SectionKey[] = ['luxury', 'limited', 'new', 'accessories'];
+          const allKeys: SectionKey[] = ['sports', 'luxury', 'limited', 'new', 'accessories'];
           const results = await Promise.all(
-            remaining.map(async (key) => [key, await fetchSectionProducts(key)] as const)
+            allKeys.map(async (key) => [key, await fetchSectionProducts(key)] as const)
           );
           if (cancelled) return;
           setAllProducts((prev) => {
@@ -821,7 +876,7 @@ export default function CollectionsSection() {
             }
             return next;
           });
-        }, 2500);
+        }, 3500);
       } catch (error) {
         console.error('Failed to fetch products', error);
         if (!cancelled) setLoading(false);
@@ -835,17 +890,39 @@ export default function CollectionsSection() {
     };
   }, [fetchRatingsForProducts, fetchSectionProducts]);
 
-  // Update products immediately when switching tabs (or fetch on-demand if clicked before prefetch)
+  // Helper to update GPU-composited progress indicator directly without React re-renders
+  const updateProgressThumb = useCallback((percent: number) => {
+    const thumb = progressThumbRef.current;
+    if (!thumb) return;
+    const clamped = Math.max(0, Math.min(100, percent));
+    // Thumb width is 20% of track, so translateX(0% -> 400%) moves it cleanly across 0% -> 80% of the track
+    thumb.style.transform = `translate3d(${clamped * 4}%, 0, 0)`;
+  }, []);
+
+  // Update products immediately when switching tabs (or returning to null Curated Highlights)
   useEffect(() => {
+    // Reset scroll cleanly to the beginning whenever the view changes
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollLeft = 0;
+      expectedScrollLeftRef.current = 0;
+      updateProgressThumb(0);
+    }
+
+    if (activeSection === null) {
+      if (featuredProductsRef.current.length > 0) {
+        setProducts(featuredProductsRef.current);
+        setLoading(false);
+        fetchRatingsForProducts(featuredProductsRef.current);
+      }
+      return;
+    }
+
     const cached = allProductsRef.current[activeSection];
     if (cached !== undefined) {
       setProducts(cached);
       setLoading(false);
       fetchRatingsForProducts(cached);
       return;
-    }
-    if (activeSection === 'sports' && !allProductsRef.current.sports) {
-      return; // Initial mount effect handles 'sports'
     }
 
     let cancelled = false;
@@ -861,24 +938,173 @@ export default function CollectionsSection() {
     return () => {
       cancelled = true;
     };
-  }, [activeSection, fetchRatingsForProducts, fetchSectionProducts]);
+  }, [activeSection, fetchRatingsForProducts, fetchSectionProducts, updateProgressThumb]);
+
+  // Enable seamless infinite looping when there are at least 3 products
+  const shouldLoop = !loading && products.length >= 3;
+
+  // Measure and cache carousel loop geometry ONLY when products change or container resizes (0 forced reflows in rAF!)
+  const measureCarouselMetrics = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    maxScrollRef.current = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (shouldLoop && products.length >= 3) {
+      const firstA = el.children[0] as HTMLElement | undefined;
+      const firstB = el.children[products.length] as HTMLElement | undefined;
+      if (firstA && firstB) {
+        const diff = firstB.offsetLeft - firstA.offsetLeft;
+        cycleWidthRef.current = diff > 0 ? diff : el.scrollWidth / 2;
+      } else {
+        cycleWidthRef.current = el.scrollWidth / 2;
+      }
+    } else {
+      cycleWidthRef.current = 0;
+    }
+  }, [shouldLoop, products.length]);
+
+  useEffect(() => {
+    measureCarouselMetrics();
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measureCarouselMetrics);
+      ro.observe(el);
+    }
+    window.addEventListener('resize', measureCarouselMetrics);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measureCarouselMetrics);
+    };
+  }, [measureCarouselMetrics]);
+
+  // Pause auto-slideshow whenever #collections is off-screen (saves CPU/battery and keeps Lighthouse initial load 100% idle)
+  useEffect(() => {
+    const root = sectionRootRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') {
+      isInViewRef.current = true;
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        isInViewRef.current = entries[0]?.isIntersecting ?? false;
+      },
+      { threshold: 0.08 }
+    );
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+
+  // Smooth 60fps auto-slideshow on Desktop & Mobile — zero forced reflows, zero React re-renders, stops immediately on hover/touch
+  useEffect(() => {
+    if (loading || products.length < 2) return;
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    let rafId: number | null = null;
+    let lastTime = 0;
+    let subPixelCarry = 0;
+
+    const tick = (now: number) => {
+      const el = scrollContainerRef.current;
+      if (el) {
+        const paused =
+          isHoveredRef.current ||
+          isTouchingRef.current ||
+          !isInViewRef.current ||
+          Date.now() < interactionPauseUntilRef.current;
+
+        if (!paused && lastTime > 0) {
+          const dt = Math.min(now - lastTime, 50) / 1000;
+          const speedPxPerSec = isMobile ? 34 : 38;
+          subPixelCarry += speedPxPerSec * dt;
+          const wholePx = Math.floor(subPixelCarry);
+
+          if (wholePx >= 1) {
+            subPixelCarry -= wholePx;
+            if (shouldLoop) {
+              const cycleWidth = cycleWidthRef.current;
+              if (cycleWidth > 0) {
+                let nextLeft = el.scrollLeft + wholePx;
+                if (nextLeft >= cycleWidth) {
+                  nextLeft -= cycleWidth;
+                }
+                el.scrollLeft = nextLeft;
+                expectedScrollLeftRef.current = el.scrollLeft;
+                updateProgressThumb((nextLeft / cycleWidth) * 100);
+              }
+            } else {
+              const maxScroll = maxScrollRef.current;
+              if (maxScroll > 4) {
+                const nextLeft = el.scrollLeft + wholePx >= maxScroll ? 0 : el.scrollLeft + wholePx;
+                el.scrollLeft = nextLeft;
+                expectedScrollLeftRef.current = el.scrollLeft;
+                updateProgressThumb((nextLeft / maxScroll) * 100);
+              }
+            }
+          }
+        } else if (paused) {
+          subPixelCarry = 0;
+        }
+      }
+      lastTime = now;
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [loading, products.length, shouldLoop, isMobile, updateProgressThumb]);
+
+  useEffect(() => {
+    return () => {
+      if (pauseTimeoutRef.current) clearTimeout(pauseTimeoutRef.current);
+    };
+  }, []);
 
   const scrollRafRef = useRef<number | null>(null);
 
-  // Track scrolling to update progress indicator bar
+  // Track manual scrolling/swiping to pause auto-slide cleanly and sync GPU progress thumb (zero React re-renders)
   const handleScroll = useCallback(() => {
+    const elNow = scrollContainerRef.current;
+    if (!elNow) return;
+
+    const diffFromAuto = Math.abs(elNow.scrollLeft - expectedScrollLeftRef.current);
+    if (diffFromAuto <= 4) {
+      // Auto-slide frame already updated expectedScrollLeftRef & progress thumb — nothing to do!
+      return;
+    }
+
+    // Genuine manual scroll/swipe/scrollbar drag — pause auto-slide cleanly so user stays in control
+    expectedScrollLeftRef.current = elNow.scrollLeft;
+    pauseSlideshowFor(3800);
+
     if (scrollRafRef.current) return;
 
     scrollRafRef.current = window.requestAnimationFrame(() => {
       scrollRafRef.current = null;
-      if (scrollContainerRef.current) {
-        const { scrollLeft, scrollWidth, clientWidth } = scrollContainerRef.current;
-        const maxScroll = scrollWidth - clientWidth;
-        const progress = maxScroll > 0 ? (scrollLeft / maxScroll) * 100 : 0;
-        setScrollProgress(progress);
+      const el = scrollContainerRef.current;
+      if (!el) return;
+
+      if (shouldLoop) {
+        const cycleWidth = cycleWidthRef.current;
+        if (cycleWidth > 0) {
+          if (el.scrollLeft >= cycleWidth + el.clientWidth * 0.25) {
+            el.scrollLeft -= cycleWidth;
+            expectedScrollLeftRef.current = el.scrollLeft;
+          }
+          const normalized = ((el.scrollLeft % cycleWidth) + cycleWidth) % cycleWidth;
+          updateProgressThumb((normalized / cycleWidth) * 100);
+          return;
+        }
       }
+
+      const maxScroll = maxScrollRef.current;
+      const progress = maxScroll > 0 ? (el.scrollLeft / maxScroll) * 100 : 0;
+      updateProgressThumb(progress);
     });
-  }, []);
+  }, [shouldLoop, pauseSlideshowFor, updateProgressThumb]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -891,27 +1117,64 @@ export default function CollectionsSection() {
     };
   }, [products, handleScroll]);
 
-  // Scroll left/right handlers for product carousel
+  // Scroll left/right handlers for product carousel (with seamless loop wrap on left-click at start)
   const scrollProducts = (direction: 'left' | 'right') => {
-    if (scrollContainerRef.current) {
-      const scrollAmount = isMobile ? 232 : 306; // card width + gap
-      scrollContainerRef.current.scrollBy({
-        left: direction === 'left' ? -scrollAmount : scrollAmount,
-        behavior: 'smooth'
-      });
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    pauseSlideshowFor(4500);
+    const scrollAmount = isMobile ? 236 : 306; // card width + gap
+
+    if (shouldLoop && direction === 'left' && el.scrollLeft < scrollAmount) {
+      const cycleWidth = cycleWidthRef.current;
+      if (cycleWidth > 0) {
+        el.scrollLeft += cycleWidth;
+        expectedScrollLeftRef.current = el.scrollLeft;
+      }
     }
+
+    el.scrollBy({
+      left: direction === 'left' ? -scrollAmount : scrollAmount,
+      behavior: 'smooth',
+    });
   };
 
-  const activeSectionObj = SECTIONS.find(s => s.key === activeSection);
-  const activeSectionLabel = activeSection === 'sports' ? 'SPORTS'
-    : activeSection === 'luxury' ? 'CLASSIC'
-      : activeSection === 'limited' ? 'LIMITED EDITION'
-        : activeSection === 'new' ? 'NEW ARRIVALS'
-          : 'ACCESSORIES';
-  const viewAllHref = activeSection === 'accessories' ? '/accessories' : '/collections';
+  const handleCategorySelect = (key: SectionKey) => {
+    pauseSlideshowFor(1800);
+    setActiveSection((prev) => (prev === key ? null : key));
+  };
+
+  const activeSectionObj = activeSection ? SECTIONS.find((s) => s.key === activeSection) : null;
+  const activeSectionLabel =
+    activeSection === null
+      ? 'CURATED HIGHLIGHTS'
+      : activeSection === 'sports'
+        ? 'SPORTS'
+        : activeSection === 'luxury'
+          ? 'CLASSIC'
+          : activeSection === 'limited'
+            ? 'LIMITED EDITION'
+            : activeSection === 'new'
+              ? 'NEW ARRIVALS'
+              : 'ACCESSORIES';
+  const activeSectionSubtitle =
+    activeSection === null
+      ? 'A rotating showcase across Sports, Classic, Limited Edition, New Arrivals & Accessories'
+      : activeSectionObj?.sub || '';
+  const viewAllHref =
+    activeSection === 'accessories'
+      ? '/accessories'
+      : activeSection === 'sports'
+        ? '/sports'
+        : activeSection === 'limited'
+          ? '/limited-edition'
+          : activeSection === 'new'
+            ? '/new-arrivals'
+            : activeSection === 'luxury'
+              ? '/collections?section=luxury'
+              : '/collections';
 
   return (
-    <section id="collections" style={{
+    <section ref={sectionRootRef} id="collections" style={{
       background: '#ffffff',
       padding: '0 0 64px',
       fontFamily: "'Jost', sans-serif",
@@ -1005,7 +1268,7 @@ export default function CollectionsSection() {
           gap: 16px;
           overflow-x: auto;
           padding: 0 80px;
-          scroll-behavior: smooth;
+          scroll-behavior: auto;
           -webkit-overflow-scrolling: touch;
           scroll-padding-left: 24px;
           scroll-padding-right: 24px;
@@ -1142,7 +1405,9 @@ export default function CollectionsSection() {
               return (
                 <button
                   key={cat.key}
-                  onClick={() => setActiveSection(cat.key)}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => handleCategorySelect(cat.key)}
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -1226,6 +1491,8 @@ export default function CollectionsSection() {
           display: 'flex',
           alignItems: 'flex-end',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '12px 16px',
           marginBottom: '26px',
           marginTop: '24px',
         }}>
@@ -1243,41 +1510,102 @@ export default function CollectionsSection() {
               </h2>
               <div style={{ width: '32px', height: '1px', background: '#8B6914', opacity: 0.7 }} />
             </div>
-            {activeSectionObj?.sub && (
+            {activeSectionSubtitle && (
               <p className="wn-sec-sub" style={{
                 fontFamily: "'Jost', sans-serif",
                 color: 'rgba(20, 20, 20, 0.52)',
                 margin: '4px 0 0',
                 letterSpacing: '0.015em',
               }}>
-                {activeSectionObj.sub}
+                {activeSectionSubtitle}
               </p>
             )}
           </div>
-          <Link href={viewAllHref} style={{
-            fontFamily: "'Jost', sans-serif",
-            fontSize: '11px',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.12em',
-            color: '#141414',
-            textDecoration: 'none',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            whiteSpace: 'nowrap',
-            paddingBottom: '4px',
-          }}>
-            View All <span style={{ fontSize: '12px', color: '#8B6914' }}>→</span>
-          </Link>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0 }}>
+            {activeSection !== null && (
+              <button
+                type="button"
+                onClick={() => setActiveSection(null)}
+                style={{
+                  fontFamily: "'Jost', sans-serif",
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.12em',
+                  color: '#8B6914',
+                  background: '#FAF8F4',
+                  border: '1px solid rgba(139, 105, 20, 0.28)',
+                  borderRadius: '999px',
+                  padding: '6px 13px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.2s ease',
+                }}
+              >
+                All Highlights
+              </button>
+            )}
+            <Link href={viewAllHref} style={{
+              fontFamily: "'Jost', sans-serif",
+              fontSize: '11px',
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.12em',
+              color: '#141414',
+              textDecoration: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              whiteSpace: 'nowrap',
+              paddingBottom: '4px',
+            }}>
+              View All <span style={{ fontSize: '12px', color: '#8B6914' }}>→</span>
+            </Link>
+          </div>
         </div>
 
-        {/* Horizontal Carousel */}
-        <div style={{
-          position: 'relative',
-          background: '#ffffff',
-          padding: '10px 0 24px',
-        }}>
+        {/* Horizontal Auto-Gliding Carousel (stops immediately on hover/touch/swipe) */}
+        <div
+          style={{
+            position: 'relative',
+            background: '#ffffff',
+            padding: '10px 0 24px',
+          }}
+          onMouseEnter={() => {
+            isHoveredRef.current = true;
+          }}
+          onMouseLeave={() => {
+            isHoveredRef.current = false;
+            pauseSlideshowFor(700);
+          }}
+          onTouchStart={() => {
+            isTouchingRef.current = true;
+            pauseSlideshowFor(5000);
+          }}
+          onTouchEnd={() => {
+            isTouchingRef.current = false;
+            pauseSlideshowFor(4500);
+          }}
+          onTouchCancel={() => {
+            isTouchingRef.current = false;
+            pauseSlideshowFor(4500);
+          }}
+          onPointerDown={(e) => {
+            if (e.pointerType !== 'mouse') {
+              isTouchingRef.current = true;
+            }
+            pauseSlideshowFor(4500);
+          }}
+          onPointerUp={() => {
+            isTouchingRef.current = false;
+            pauseSlideshowFor(4000);
+          }}
+          onWheel={(e) => {
+            if (Math.abs(e.deltaX) > 2) {
+              pauseSlideshowFor(3500);
+            }
+          }}
+        >
           {/* Scroll Container */}
           <div
             ref={scrollContainerRef}
@@ -1286,9 +1614,28 @@ export default function CollectionsSection() {
             {loading
               ? Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)
               : (products && products.length > 0 ? (
-                products.map((p, i) => (
-                  <WatchCard key={p._id} product={p} index={i} ratingData={ratingsMap[p._id]} />
-                ))
+                <>
+                  {products.map((p, i) => (
+                    <WatchCard
+                      key={`primary-${p._id}-${i}`}
+                      product={p}
+                      index={i}
+                      ratingData={ratingsMap[p._id]}
+                      showCollectionTag={activeSection === null}
+                    />
+                  ))}
+                  {shouldLoop &&
+                    products.map((p, i) => (
+                      <WatchCard
+                        key={`loop-${p._id}-${i}`}
+                        product={p}
+                        index={i}
+                        ratingData={ratingsMap[p._id]}
+                        showCollectionTag={activeSection === null}
+                        ariaHidden={true}
+                      />
+                    ))}
+                </>
               ) : activeSection === 'accessories' ? (
                 <div style={{
                   width: '100%',
@@ -1399,23 +1746,28 @@ export default function CollectionsSection() {
           margin: '24px auto 0',
           padding: '0 80px',
         }} className="desktop-only">
-          {/* Scroll progress line */}
+          {/* Scroll progress line (GPU-composited transform, 0 React re-renders) */}
           <div style={{
             flexGrow: 1,
             height: '2px',
             background: 'rgba(20, 20, 20, 0.08)',
             position: 'relative',
             marginRight: '40px',
+            overflow: 'hidden',
           }}>
-            <div style={{
-              position: 'absolute',
-              top: 0,
-              left: `${(scrollProgress / 100) * 80}%`,
-              width: '20%',
-              height: '100%',
-              background: '#8B6914',
-              transition: 'left 0.1s ease-out',
-            }} />
+            <div
+              ref={progressThumbRef}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '20%',
+                height: '100%',
+                background: '#8B6914',
+                transform: 'translate3d(0%, 0, 0)',
+                willChange: 'transform',
+              }}
+            />
           </div>
 
           {/* Navigation Arrows */}
