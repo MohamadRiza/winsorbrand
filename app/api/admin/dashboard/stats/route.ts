@@ -120,6 +120,7 @@ export async function GET(req: NextRequest) {
       recentRegistrationsCount,
       hasLowStockOrOutOfStock,
       pendingApprovalsCount,
+      uncompletedLeadsCount,
       recentOrders,
       recentMessages,
       recentApplications,
@@ -153,15 +154,16 @@ export async function GET(req: NextRequest) {
         },
       }),
       PendingApproval.countDocuments({ status: 'pending' }),
+      CheckoutLead.countDocuments({ isCompleted: false }),
       Order.find(PLACED_ORDER_DB_FILTER)
-        .select('_id clerkId orderRef subtotal items.quantity createdAt')
+        .select('_id clerkId orderRef finalTotal subtotal items.quantity createdAt')
         .sort({ createdAt: -1 })
-        .limit(5)
+        .limit(6)
         .lean(),
       ContactMessage.find()
         .select('_id name subject createdAt')
         .sort({ createdAt: -1 })
-        .limit(5)
+        .limit(6)
         .lean(),
       JobApplication.find()
         .select('_id firstName lastName vacancyId createdAt')
@@ -172,7 +174,7 @@ export async function GET(req: NextRequest) {
       Product.find()
         .select('_id title updatedAt createdAt')
         .sort({ updatedAt: -1 })
-        .limit(5)
+        .limit(6)
         .lean(),
       Order.find(PLACED_ORDER_DB_FILTER)
         .select('status finalTotal subtotal createdAt items.productId items.productTitle items.productThumbnail items.quantity items.price')
@@ -191,14 +193,18 @@ export async function GET(req: NextRequest) {
 
     // Format recent orders
     for (const order of recentOrders as any[]) {
-      const email = customerMap.get(order.clerkId) || 'Customer';
-      const userName = email.split('@')[0];
-      const itemCount = order.items?.reduce((sum: number, item: any) => sum + item.quantity, 0) || 0;
+      const email = customerMap.get(order.clerkId) || 'Guest Customer';
+      const userName = email.includes('@') ? email.split('@')[0] : email;
+      const itemCount = order.items?.reduce((sum: number, item: any) => sum + item.quantity, 0) || 1;
+      const orderAmt =
+        order.finalTotal !== null && order.finalTotal !== undefined
+          ? order.finalTotal
+          : order.subtotal || 0;
       activitiesList.push({
         id: `order-${order._id}`,
         user: userName,
-        action: `placed order for ${itemCount} timepiece${itemCount > 1 ? 's' : ''}`,
-        target: `${order.orderRef} ($${order.subtotal.toLocaleString()})`,
+        action: `placed order for ${itemCount} item${itemCount > 1 ? 's' : ''}`,
+        target: `${order.orderRef} · LKR ${Math.round(orderAmt).toLocaleString()}`,
         time: order.createdAt.toISOString(),
         type: 'order',
       });
@@ -209,7 +215,7 @@ export async function GET(req: NextRequest) {
       activitiesList.push({
         id: `msg-${msg._id}`,
         user: msg.name,
-        action: 'sent contact message',
+        action: 'sent an inquiry',
         target: `"${msg.subject}"`,
         time: msg.createdAt.toISOString(),
         type: 'message',
@@ -230,12 +236,12 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Format recent timepiece updates
+    // Format recent catalog updates
     for (const prod of recentProducts as any[]) {
       activitiesList.push({
         id: `prod-${prod._id}`,
-        user: 'Admin Manager',
-        action: 'updated timepiece catalog',
+        user: 'Catalog',
+        action: 'updated listing',
         target: prod.title,
         time: (prod.updatedAt || prod.createdAt || new Date()).toISOString(),
         type: 'product',
@@ -244,57 +250,121 @@ export async function GET(req: NextRequest) {
 
     // Sort merged activities by date descending
     activitiesList.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
-    const topActivities = activitiesList.slice(0, 8);
+    const topActivities = activitiesList.slice(0, 14);
 
-    // Calculate revenue & orders distribution (excluding unpaid/cancelled card checkout drafts)
-    const totalRevenue = (allOrders as any[]).reduce((sum, order) => {
-      if (order.status === 'cancelled') return sum;
-      const val = order.finalTotal !== null && order.finalTotal !== undefined ? order.finalTotal : order.subtotal;
-      return sum + (val || 0);
-    }, 0);
+    // Date key helper anchored to Sri Lanka timezone (+05:30) so orders never collide across years
+    const SL_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const toSLDateKey = (dt: Date) => {
+      const shifted = new Date(dt.getTime() + SL_OFFSET_MS);
+      return shifted.toISOString().slice(0, 10);
+    };
 
-    const completedOrders = (allOrders as any[]).filter(o => o.status === 'delivered').length;
-    const processingOrders = (allOrders as any[]).filter(o => ['processing', 'shipped'].includes(o.status)).length;
-    const pendingOrders = (allOrders as any[]).filter(o => o.status === 'pending').length;
+    const now = new Date();
+    const todayKey = toSLDateKey(now);
 
-    // Group sales overview (last 14 days)
-    const salesOverview: { date: string; amount: number }[] = [];
-    const salesByDate = new Map<string, { date: string; amount: number }>();
+    // Build 30-day rolling calendar buckets
+    const salesOverview30d: { date: string; isoDate: string; amount: number; orders: number }[] = [];
+    const salesByKey = new Map<string, { date: string; isoDate: string; amount: number; orders: number }>();
     const oneDay = 24 * 60 * 60 * 1000;
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(Date.now() - i * oneDay);
-      const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      const entry = { date: dateStr, amount: 0 };
-      salesOverview.push(entry);
-      salesByDate.set(dateStr, entry);
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * oneDay);
+      const isoKey = toSLDateKey(d);
+      const shifted = new Date(d.getTime() + SL_OFFSET_MS);
+      const dateStr = shifted.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      });
+      const entry = { date: dateStr, isoDate: isoKey, amount: 0, orders: 0 };
+      salesOverview30d.push(entry);
+      salesByKey.set(isoKey, entry);
     }
 
-    // Calculate top selling products in the same single pass
-    const productSalesMap = new Map<string, { title: string; thumbnail: string; sales: number }>();
+    // Single pass over all placed orders for revenue, trends, distribution, daily sales & top products
+    let totalRevenue = 0;
+    let nonCancelledCount = 0;
+    let completedOrders = 0;
+    let processingOrders = 0;
+    let pendingOrders = 0;
+    let cancelledOrders = 0;
+    let todayRevenue = 0;
+    let todayOrders = 0;
+    let last7Revenue = 0;
+    let prev7Revenue = 0;
+
+    const sevenDaysAgoMs = now.getTime() - 7 * oneDay;
+    const fourteenDaysAgoMs = now.getTime() - 14 * oneDay;
+
+    const productSalesMap = new Map<
+      string,
+      { productId: string; title: string; thumbnail: string; sales: number; units: number }
+    >();
+
     for (const order of allOrders as any[]) {
+      if (order.status === 'delivered') completedOrders += 1;
+      else if (order.status === 'processing' || order.status === 'shipped') processingOrders += 1;
+      else if (order.status === 'pending') pendingOrders += 1;
+      else if (order.status === 'cancelled') cancelledOrders += 1;
+
       if (order.status === 'cancelled') continue;
-      const orderDate = new Date(order.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      const amount = order.finalTotal !== null && order.finalTotal !== undefined ? order.finalTotal : order.subtotal;
-      const match = salesByDate.get(orderDate);
-      if (match) {
-        match.amount += (amount || 0);
+
+      nonCancelledCount += 1;
+      const amount =
+        order.finalTotal !== null && order.finalTotal !== undefined
+          ? order.finalTotal
+          : order.subtotal || 0;
+      totalRevenue += amount;
+
+      const createdDate = new Date(order.createdAt);
+      const createdMs = createdDate.getTime();
+      const orderKey = toSLDateKey(createdDate);
+
+      if (orderKey === todayKey) {
+        todayRevenue += amount;
+        todayOrders += 1;
       }
+
+      if (createdMs >= sevenDaysAgoMs) {
+        last7Revenue += amount;
+      } else if (createdMs >= fourteenDaysAgoMs) {
+        prev7Revenue += amount;
+      }
+
+      const match = salesByKey.get(orderKey);
+      if (match) {
+        match.amount += amount;
+        match.orders += 1;
+      }
+
       if (order.items) {
         for (const item of order.items) {
-          const current = productSalesMap.get(item.productId) || {
+          const key = String(item.productId || item.productTitle);
+          const current = productSalesMap.get(key) || {
+            productId: String(item.productId || ''),
             title: item.productTitle,
-            thumbnail: item.productThumbnail,
+            thumbnail: item.productThumbnail || '',
             sales: 0,
+            units: 0,
           };
-          current.sales += (item.quantity * item.price);
-          productSalesMap.set(item.productId, current);
+          const qty = Number(item.quantity) || 0;
+          const price = Number(item.price) || 0;
+          current.sales += qty * price;
+          current.units += qty;
+          productSalesMap.set(key, current);
         }
       }
     }
 
+    const salesOverview = salesOverview30d.slice(-14);
+    const avgOrderValue = nonCancelledCount > 0 ? Math.round(totalRevenue / nonCancelledCount) : 0;
+    const revenueChangePct =
+      prev7Revenue > 0
+        ? Math.round(((last7Revenue - prev7Revenue) / prev7Revenue) * 1000) / 10
+        : null;
+
     const topProducts = Array.from(productSalesMap.values())
       .sort((a, b) => b.sales - a.sales)
-      .slice(0, 4);
+      .slice(0, 5);
 
     return NextResponse.json({
       success: true,
@@ -308,17 +378,25 @@ export async function GET(req: NextRequest) {
           newMessages: newMessagesCount,
           lowStockItems: lowStockCount,
           onlineCustomers: recentRegistrationsCount,
+          uncompletedLeads: uncompletedLeadsCount,
           alertNotificationsEnabled: settings.alertNotificationsEnabled,
           hasLowStockOrOutOfStock: !!hasLowStockOrOutOfStock,
           totalRevenue,
+          todayRevenue,
+          todayOrders,
+          avgOrderValue,
+          revenueChangePct,
+          last7Revenue,
           pendingApprovals: pendingApprovalsCount,
           ordersDistribution: {
             total: allOrders.length,
             completed: completedOrders,
             processing: processingOrders,
             pending: pendingOrders,
+            cancelled: cancelledOrders,
           },
           salesOverview,
+          salesOverview30d,
           topProducts,
         },
         activities: topActivities,

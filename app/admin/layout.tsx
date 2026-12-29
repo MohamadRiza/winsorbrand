@@ -26,11 +26,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     <div style={{ 
       display: 'flex', 
       minHeight: '100vh', 
-      backgroundColor: '#faf7f0',
-      backgroundImage: 'linear-gradient(rgba(250, 247, 240, 0.93), rgba(250, 247, 240, 0.93)), url(/hero_bg_marble.jpg)',
-      backgroundSize: 'cover',
-      backgroundPosition: 'center',
-      backgroundAttachment: 'fixed'
+      backgroundColor: '#F4F2EC',
+      backgroundImage: 'radial-gradient(ellipse 85% 50% at 100% 0%, rgba(201, 161, 74, 0.08), transparent 60%), radial-gradient(ellipse 65% 45% at 0% 100%, rgba(139, 105, 20, 0.045), transparent 55%)',
     }}>
       <SidebarClientWrapper />
       
