@@ -21,29 +21,6 @@ const ACCESSORIES_HERO_VIDEO_MP4 = '/winsor_accessories_vid.mp4';
 const ACCESSORIES_HERO_VIDEO_WEBM = '/winsor_accessories_vid.webm';
 const ACCESSORIES_HERO_POSTER_URL = '/accessories_hero_poster.webp';
 
-const ACCESSORY_KEYWORDS = [
-  'belt',
-  'wallet',
-  'cardholder',
-  'card holder',
-  'bifold',
-  'strap',
-  'watch band',
-  'cufflink',
-  'keychain',
-  'pouch',
-  'watch box',
-  'watch roll',
-  'winder',
-  'bracelet',
-  'sunglass',
-  'perfume',
-  'diary',
-  'pen',
-  'accessory',
-  'accessories',
-];
-
 const UPCOMING_PILLARS = [
   {
     num: '01',
@@ -70,68 +47,6 @@ const UPCOMING_PILLARS = [
     desc: 'Interchangeable watch straps, travel pouches, and timepiece care kits.',
   },
 ];
-
-function isAccessoryProduct(p: IProduct): boolean {
-  if (p.productType === 'accessory') return true;
-  if (p.collectionSections?.includes('accessories')) return true;
-  const haystack = `${p.title || ''} ${p.description || ''} ${p.stickerText || ''}`.toLowerCase();
-  // Exclude items that are clearly watches unless explicitly tagged in `accessories`
-  if (/\bwatch(es)?\b|\bchronograph\b|\btimepiece\b/.test(haystack) && !/\bstrap\b|\bbox\b|\broll\b|\bpouch\b|\bwinder\b/.test(haystack)) {
-    return false;
-  }
-  return ACCESSORY_KEYWORDS.some((kw) => haystack.includes(kw));
-}
-
-function matchesAccessorySubType(p: IProduct, type: AccessoryTypeFilter): boolean {
-  if (type === 'all') return true;
-  const cat = (p.accessoryCategory || '').toLowerCase();
-  if (cat) {
-    if (type === 'belts') return cat === 'belts';
-    if (type === 'wallets') return cat === 'wallets' || cat === 'cardholders';
-    if (type === 'straps') return cat === 'straps';
-    if (type === 'essentials') return cat === 'essentials';
-  }
-  const haystack = `${p.title || ''} ${p.description || ''} ${p.stickerText || ''} ${p.specifications?.['Accessory Type'] || ''}`.toLowerCase();
-  if (type === 'belts') {
-    return /\bbelt(s)?\b|\bbuckle\b/.test(haystack);
-  }
-  if (type === 'wallets') {
-    return /\bwallet(s)?\b|\bcard\s?holder(s)?\b|\bbifold\b|\bbillfold\b|\bpurse\b/.test(haystack);
-  }
-  if (type === 'straps') {
-    return /\bstrap(s)?\b|\bband\b|\bpouch\b|\broll\b|\bbox\b|\bwinder\b|\bcase\b|\bcare\b/.test(haystack);
-  }
-  // essentials: anything in accessories that isn't belts/wallets/straps
-  return (
-    !matchesAccessorySubType(p, 'belts') &&
-    !matchesAccessorySubType(p, 'wallets') &&
-    !matchesAccessorySubType(p, 'straps')
-  );
-}
-
-function getAccessoryAudience(p: IProduct): 'him' | 'her' | 'unisex' {
-  const specs = p.specifications || {};
-  for (const key of Object.keys(specs)) {
-    if (key.toLowerCase() === 'gender') {
-      const val = String(specs[key] || '').toLowerCase();
-      if (/\b(ladies|lady|women|woman|female|her)\b/.test(val)) return 'her';
-      if (/\b(gents|gent|men|man|male|him)\b/.test(val)) return 'him';
-      if (/\b(unisex|both)\b/.test(val)) return 'unisex';
-    }
-  }
-  const haystack = `${p.title || ''} ${p.description || ''} ${p.stickerText || ''}`.toLowerCase();
-  if (/\b(ladies|women|woman|for her|clutch|handbag|purse)\b/.test(haystack)) return 'her';
-  if (/\b(gents|men's|mens|for him|gentleman)\b/.test(haystack)) return 'him';
-  return 'unisex';
-}
-
-function matchesAccessoryAudience(p: IProduct, audience: AccessoryAudienceFilter): boolean {
-  if (audience === 'all') return true;
-  const itemAudience = getAccessoryAudience(p);
-  if (audience === 'him') return itemAudience === 'him' || itemAudience === 'unisex';
-  if (audience === 'her') return itemAudience === 'her' || itemAudience === 'unisex';
-  return itemAudience === 'unisex';
-}
 
 function AccessoriesCollectionContent() {
   const { convertPrice } = useCurrency();

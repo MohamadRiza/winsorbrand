@@ -10,29 +10,6 @@ const CARD_FIELDS_SELECT =
 
 const CARD_FIELDS_WITH_DESC_SELECT = `${CARD_FIELDS_SELECT} description`;
 
-const ACCESSORY_KEYWORDS = [
-  'belt',
-  'wallet',
-  'cardholder',
-  'card holder',
-  'bifold',
-  'strap',
-  'watch band',
-  'cufflink',
-  'keychain',
-  'pouch',
-  'watch box',
-  'watch roll',
-  'winder',
-  'bracelet',
-  'sunglass',
-  'perfume',
-  'diary',
-  'pen',
-  'accessory',
-  'accessories',
-];
-
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -49,19 +26,6 @@ function getSpecValue(specs: any, keyLower: string): string {
     if (k.toLowerCase() === keyLower) return String(specs[k] || '');
   }
   return '';
-}
-
-function isAccessoryDoc(p: any): boolean {
-  if (p?.productType === 'accessory') return true;
-  if (Array.isArray(p?.collectionSections) && p.collectionSections.includes('accessories')) return true;
-  const haystack = `${p?.title || ''} ${p?.description || ''} ${p?.stickerText || ''}`.toLowerCase();
-  if (
-    /\bwatch(es)?\b|\bchronograph\b|\btimepiece\b/.test(haystack) &&
-    !/\bstrap\b|\bbox\b|\broll\b|\bpouch\b|\bwinder\b/.test(haystack)
-  ) {
-    return false;
-  }
-  return ACCESSORY_KEYWORDS.some((kw) => haystack.includes(kw));
 }
 
 function getWatchGender(p: any): 'Gents' | 'Ladies' | 'Unisex' {
@@ -252,13 +216,24 @@ export async function GET(req: NextRequest) {
           ? {}
           : { isActive: true };
 
+    const andClauses: Record<string, any>[] = [];
+
     if (typeParam === 'watch') {
-      filter.productType = { $ne: 'accessory' };
-      filter.collectionSections = { $ne: 'accessories' };
+      andClauses.push(
+        { productType: { $ne: 'accessory' } },
+        { collectionSections: { $ne: 'accessories' } }
+      );
+    } else if (typeParam === 'accessory') {
+      andClauses.push({
+        $or: [
+          { productType: 'accessory' },
+          { collectionSections: 'accessories' },
+        ],
+      });
     }
 
     if (sectionParam && sectionParam !== 'all' && sectionModeParam !== 'fuzzy') {
-      filter.collectionSections = sectionParam;
+      andClauses.push({ collectionSections: sectionParam });
     }
 
     if (giftParam && giftParam !== 'all') {
@@ -273,7 +248,11 @@ export async function GET(req: NextRequest) {
 
     if (searchParam) {
       const re = new RegExp(escapeRegex(searchParam), 'i');
-      filter.$or = [{ title: re }, { modelNo: re }, { description: re }];
+      andClauses.push({ $or: [{ title: re }, { modelNo: re }, { description: re }] });
+    }
+
+    if (andClauses.length > 0) {
+      filter.$and = andClauses;
     }
 
     const sortSpec: Record<string, 1 | -1> =
@@ -286,7 +265,6 @@ export async function GET(req: NextRequest) {
     const isCardOnly = fieldsParam === 'card';
     const useFuzzySection = sectionModeParam === 'fuzzy' && Boolean(sectionParam && sectionParam !== 'all');
     const needsJsPredicate =
-      typeParam === 'accessory' ||
       genderParam === 'gents' ||
       genderParam === 'ladies' ||
       (audienceParam && audienceParam !== 'all') ||
@@ -328,10 +306,6 @@ export async function GET(req: NextRequest) {
       candidateQuery = candidateQuery.select(CARD_FIELDS_WITH_DESC_SELECT);
     }
     let candidates: any[] = await candidateQuery.lean();
-
-    if (typeParam === 'accessory') {
-      candidates = candidates.filter(isAccessoryDoc);
-    }
 
     if (genderParam === 'gents') {
       candidates = candidates.filter((p) => {

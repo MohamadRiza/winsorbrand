@@ -29,8 +29,8 @@ function FormattedMessageText({ content }: { content: string }) {
         const isBullet = trimmed.startsWith('* ') || trimmed.startsWith('- ') || trimmed.startsWith('• ');
         const cleanLine = isBullet ? trimmed.replace(/^[\*\-•]\s+/, '') : trimmed;
 
-        // Split by bold (**...**)
-        const parts = cleanLine.split(/(\*\*.*?\*\*)/g);
+        // Split by bold (**...**) or markdown links ([label](url))
+        const parts = cleanLine.split(/(\*\*.*?\*\*|\[[^\]]+\]\((?:https?:\/\/[^\s)]+|\/[a-zA-Z0-9/_?=&%-]+)\))/g);
 
         const renderedLine = parts.map((part, pIdx) => {
           if (part.startsWith('**') && part.endsWith('**')) {
@@ -38,25 +38,46 @@ function FormattedMessageText({ content }: { content: string }) {
             return <strong key={pIdx} style={{ color: '#1a1209', fontWeight: 600 }}>{boldText}</strong>;
           }
 
-          // Split by links, URLs, emails, and phone numbers
-          const tokenRegex = /('(?:(?:\/[a-zA-Z0-9\-_]+)+)'|(?:\/(?:[a-zA-Z0-9\-_]+)+)|https?:\/\/[^\s\)\<\>]+|support@winsorbrand\.com|winsorwatches@gmail\.com|\+94\s*\d{2}\s*\d{3}\s*\d{4}|\b(?:077|076|011|081)\s*\d{3}\s*\d{4}\b)/g;
+          const mdLinkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[a-zA-Z0-9/_?=&%-]+)\)$/);
+          if (mdLinkMatch) {
+            const [, label, href] = mdLinkMatch;
+            const isExternal = href.startsWith('http://') || href.startsWith('https://');
+            return (
+              <a
+                key={pIdx}
+                href={href}
+                {...(isExternal ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                className="ai-chat-link"
+              >
+                {label}
+              </a>
+            );
+          }
+
+          // Split by storefront paths (including query strings), external URLs, emails, and phone numbers
+          const tokenRegex = /('(?:\/(?:accessories|collections|mens|womens|sports|limited-edition|new-arrivals|gifts|cart|retailers|orders|warranty|return|our-story|contact|privacy|terms|cookies|profile)(?:\/[a-zA-Z0-9\-_]+)*(?:\?[a-zA-Z0-9_=&%-]+)?)'|\/(?:accessories|collections|mens|womens|sports|limited-edition|new-arrivals|gifts|cart|retailers|orders|warranty|return|our-story|contact|privacy|terms|cookies|profile)(?:\/[a-zA-Z0-9\-_]+)*(?:\?[a-zA-Z0-9_=&%-]+)?|https?:\/\/[^\s\)\<\>]+|support@winsorbrand\.com|winsorwatches@gmail\.com|\+94\s*\d{2}\s*\d{3}\s*\d{4}|\b(?:077|076|011|081)\s*\d{3}\s*\d{4}\b)/g;
           const subTokens = part.split(tokenRegex);
 
           return (
             <span key={pIdx}>
               {subTokens.map((token, tIdx) => {
+                if (!token) return null;
                 const cleanToken = token.replace(/^'|'$/g, '');
                 if (cleanToken.startsWith('http://') || cleanToken.startsWith('https://')) {
+                  const trimmedUrl = cleanToken.replace(/[.,;!?]+$/, '');
+                  const trailingPunct = cleanToken.slice(trimmedUrl.length);
                   return (
-                    <a
-                      key={tIdx}
-                      href={cleanToken}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ai-chat-link"
-                    >
-                      {token}
-                    </a>
+                    <span key={tIdx}>
+                      <a
+                        href={trimmedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ai-chat-link"
+                      >
+                        {trimmedUrl}
+                      </a>
+                      {trailingPunct}
+                    </span>
                   );
                 }
                 if (cleanToken.startsWith('/')) {
@@ -126,7 +147,7 @@ export default function AIAssistant() {
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
-      content: "Hello! Welcome to WINSOR. I'm WINSI, your WINSOR Watch Assistant.\n\nHow can I help you today?\n• Find a watch\n• Check delivery\n• Warranty information\n• Returns & exchanges\n• Find a store\n• Wholesale enquiries"
+      content: "Hello! Welcome to WINSOR. I'm WINSI, your WINSOR Watch & Accessories Assistant.\n\nHow can I help you today?\n• Find a watch\n• Explore belts, wallets & accessories\n• Check delivery\n• Warranty information\n• Returns & exchanges\n• Find a store\n• Wholesale enquiries"
     }
   ]);
   const [input, setInput] = useState('');
@@ -369,12 +390,14 @@ export default function AIAssistant() {
     setTimeout(() => inputRef.current?.focus(), 10);
 
     try {
+      const search = typeof window !== 'undefined' ? window.location.search : '';
+      const currentPath = `${pathname}${search}`;
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ messages: newMessages }),
+        body: JSON.stringify({ messages: newMessages, currentPath }),
       });
 
       const data = await res.json();
@@ -678,6 +701,8 @@ export default function AIAssistant() {
           line-height: 1.5;
           border-radius: 14px;
           position: relative;
+          overflow-wrap: anywhere;
+          word-break: break-word;
         }
         .ai-msg-bubble.user {
           align-self: flex-end;
@@ -707,6 +732,8 @@ export default function AIAssistant() {
           text-underline-offset: 2px;
           font-weight: 600;
           transition: color 0.2s;
+          overflow-wrap: anywhere;
+          word-break: break-word;
         }
         .ai-chat-link:hover {
           color: #b88e3c;
@@ -954,7 +981,7 @@ export default function AIAssistant() {
 
         {/* Option 1: WhatsApp Support */}
         <a
-          href="https://wa.me/94770716212?text=Hello%20Winsor%20Brand%2C%20I%20would%20like%20to%20inquire%20about%20your%20luxury%20timepieces."
+          href="https://wa.me/94770716212?text=Hello%20Winsor%20Brand%2C%20I%20would%20like%20to%20inquire%20about%20your%20luxury%20watches%20and%20accessories."
           target="_blank"
           rel="noopener noreferrer"
           className="wn-concierge-item whatsapp-item"
@@ -1019,7 +1046,7 @@ export default function AIAssistant() {
           }}>
             {(isMenuOpen || isOpen) && (
               <Image
-                src="/winsi_dp.jpg"
+                src="/winsi_dp.webp"
                 alt="Winsi AI"
                 fill
                 sizes="38px"
@@ -1054,7 +1081,7 @@ export default function AIAssistant() {
               color: '#8B6914',
               marginTop: '2px',
             }}>
-              Instant watch assistance
+              Instant watch &amp; accessories help
             </span>
           </span>
         </button>
@@ -1152,7 +1179,7 @@ export default function AIAssistant() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{ position: 'relative', width: '38px', height: '38px', borderRadius: '50%', border: '2px solid #8b6914', overflow: 'hidden', flexShrink: 0 }}>
               <Image 
-                src="/winsi_dp.jpg"
+                src="/winsi_dp.webp"
                 alt="Winsi AI"
                 fill
                 sizes="38px"
@@ -1212,7 +1239,7 @@ export default function AIAssistant() {
               <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', maxWidth: '88%', alignSelf: 'flex-start' }}>
                 <div style={{ position: 'relative', width: '28px', height: '28px', borderRadius: '50%', border: '1.5px solid #8b6914', overflow: 'hidden', flexShrink: 0, marginTop: '2px' }}>
                   <Image 
-                    src="/winsi_dp.jpg"
+                    src="/winsi_dp.webp"
                     alt="Winsi"
                     fill
                     sizes="28px"
@@ -1242,6 +1269,7 @@ export default function AIAssistant() {
             <div className="ai-quick-chips-container">
               {[
                 'Find a watch',
+                'Explore accessories',
                 'Check delivery',
                 'Warranty information',
                 'Returns & exchanges',
@@ -1264,7 +1292,7 @@ export default function AIAssistant() {
             <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', alignSelf: 'flex-start' }}>
               <div style={{ position: 'relative', width: '28px', height: '28px', borderRadius: '50%', border: '1.5px solid #8b6914', overflow: 'hidden', flexShrink: 0, marginTop: '2px' }}>
                 <Image 
-                  src="/winsi_dp.jpg"
+                  src="/winsi_dp.webp"
                   alt="Winsi"
                   fill
                   sizes="28px"
@@ -1298,7 +1326,7 @@ export default function AIAssistant() {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Winsi about watches..."
+            placeholder="Ask about watches & accessories..."
             className="ai-chat-input"
           />
           <button 
