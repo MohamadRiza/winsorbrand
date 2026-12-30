@@ -8,6 +8,7 @@ import { useCurrency, CURRENCIES, CurrencyOption } from '@/app/context/CurrencyC
 import { SignInButton, UserButton, useUser } from '@clerk/nextjs';
 import { useCart } from '@/app/context/CartContext';
 import CountryFlag from '@/components/CountryFlag';
+import NavbarNewYearLogo from '@/components/Navbar/NavbarNewYearLogo';
 import { trackSearch } from '@/lib/metaPixel';
 import { getProductHref } from '@/lib/productUrl';
 
@@ -607,14 +608,15 @@ export default function Navbar() {
 
             {/* ✅ LEFT: Mobile Logo (always visible on mobile) */}
             <div className="wn-mob-only" style={{ display: 'flex', alignItems: 'center', minWidth: '130px' }}>
-              <Link href="/" className="wn-logo-link">
-                <Image
-                  src={isWhite ? LOGO_TRANSPARENT : LOGO_SOLID}
-                  alt="Winsor"
+              <Link href="/" className="wn-logo-link" aria-label="Winsor Home">
+                <NavbarNewYearLogo
+                  variant="mobile"
+                  isWhite={isWhite}
+                  logoSrc={isWhite ? LOGO_TRANSPARENT : LOGO_SOLID}
+                  logoStyle={mobileTopLogoStyle}
                   width={130}
                   height={44}
-                  style={mobileTopLogoStyle}
-                  priority
+                  isNavbarVisible={isVisible}
                 />
               </Link>
             </div>
@@ -630,14 +632,15 @@ export default function Navbar() {
 
             {/* ✅ CENTER: Desktop Logo */}
             <div className="wn-desk-only" style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
-              <Link href="/" className="wn-logo-link">
-                <Image
-                  src={isWhite ? LOGO_TRANSPARENT : LOGO_SOLID}
-                  alt="Winsor Logo"
+              <Link href="/" className="wn-logo-link" aria-label="Winsor Home">
+                <NavbarNewYearLogo
+                  variant="desktop"
+                  isWhite={isWhite}
+                  logoSrc={isWhite ? LOGO_TRANSPARENT : LOGO_SOLID}
+                  logoStyle={desktopLogoStyle}
                   width={180}
                   height={60}
-                  style={desktopLogoStyle}
-                  priority
+                  isNavbarVisible={isVisible}
                 />
               </Link>
             </div>
