@@ -5,6 +5,10 @@ import CheckoutLead, {
   CheckoutLeadSource,
   CheckoutLeadStage,
 } from '@/lib/models/CheckoutLead';
+import {
+  UNCOMPLETED_LEAD_RETENTION_MS,
+  runCheckoutLeadRetentionCleanup,
+} from '@/lib/checkoutLeadRetention';
 import { getClientIp } from '@/lib/clientIp';
 
 const leadLimiter = new RateLimiterMemory({
@@ -172,10 +176,14 @@ export async function POST(req: NextRequest) {
           isCompleted: false,
           completedAt: null,
           completedBy: null,
+          expiresAt: new Date(Date.now() + UNCOMPLETED_LEAD_RETENTION_MS),
         },
       },
       { upsert: true, new: true }
     );
+
+    // Non-blocking hourly background retention sweep (backfills legacy leads & purges expired leads)
+    void runCheckoutLeadRetentionCleanup({ minIntervalMs: 60 * 60 * 1000 });
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

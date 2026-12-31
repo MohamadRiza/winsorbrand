@@ -50,6 +50,7 @@ interface CheckoutLeadRecord {
   isCompleted: boolean;
   completedAt: string | null;
   completedBy: string | null;
+  expiresAt?: string | null;
   isPurchased: boolean;
   linkedOrder: LinkedOrderInfo | null;
   createdAt: string;
@@ -146,6 +147,41 @@ function buildWhatsAppUrl(phone: string): string | null {
   return `https://wa.me/${digits}`;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const COMPLETED_RETENTION_DAYS = 30;
+const UNCOMPLETED_RETENTION_DAYS = 60;
+
+function getRetentionMeta(lead: CheckoutLeadRecord): {
+  dateLabel: string;
+  daysLeft: number;
+  isExpiringSoon: boolean;
+} {
+  let expiryMs: number;
+  if (lead.expiresAt && !Number.isNaN(new Date(lead.expiresAt).getTime())) {
+    expiryMs = new Date(lead.expiresAt).getTime();
+  } else if (lead.isCompleted) {
+    const base = lead.completedAt || lead.updatedAt || lead.createdAt;
+    expiryMs = new Date(base).getTime() + COMPLETED_RETENTION_DAYS * DAY_MS;
+  } else {
+    expiryMs = new Date(lead.createdAt).getTime() + UNCOMPLETED_RETENTION_DAYS * DAY_MS;
+  }
+
+  const expiryDate = new Date(expiryMs);
+  const diffMs = expiryMs - Date.now();
+  const daysLeft = Math.max(0, Math.ceil(diffMs / DAY_MS));
+  const dateLabel = expiryDate.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  return {
+    dateLabel,
+    daysLeft,
+    isExpiringSoon: daysLeft <= 5,
+  };
+}
+
 export default function AdminCheckoutLeadsPage() {
   const [leads, setLeads] = useState<CheckoutLeadRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -183,7 +219,24 @@ export default function AdminCheckoutLeadsPage() {
 
   const handleToggleCompleted = async (lead: CheckoutLeadRecord) => {
     const nextValue = !lead.isCompleted;
+
+    // Protect admin from accidentally reverting a >60-day-old completed lead to uncompleted
+    if (!nextValue && lead.createdAt) {
+      const ageDays = (Date.now() - new Date(lead.createdAt).getTime()) / DAY_MS;
+      if (ageDays >= UNCOMPLETED_RETENTION_DAYS) {
+        const confirmed = window.confirm(
+          'This lead was captured over 60 days ago. Marking it Uncompleted makes it eligible for automatic deletion under the 60-day uncompleted rule. Continue?'
+        );
+        if (!confirmed) return;
+      }
+    }
+
     setTogglingId(lead._id);
+
+    const nowMs = Date.now();
+    const optimisticExpiresAt = nextValue
+      ? new Date(nowMs + COMPLETED_RETENTION_DAYS * DAY_MS).toISOString()
+      : new Date(new Date(lead.createdAt).getTime() + UNCOMPLETED_RETENTION_DAYS * DAY_MS).toISOString();
 
     // Optimistic UI update
     setLeads(prev =>
@@ -192,7 +245,8 @@ export default function AdminCheckoutLeadsPage() {
           ? {
               ...item,
               isCompleted: nextValue,
-              completedAt: nextValue ? new Date().toISOString() : null,
+              completedAt: nextValue ? new Date(nowMs).toISOString() : null,
+              expiresAt: optimisticExpiresAt,
             }
           : item
       )
@@ -215,11 +269,16 @@ export default function AdminCheckoutLeadsPage() {
                   isCompleted: data.data.isCompleted,
                   completedAt: data.data.completedAt,
                   completedBy: data.data.completedBy,
+                  expiresAt: data.data.expiresAt ?? item.expiresAt,
                 }
               : item
           )
         );
-        toast.success(nextValue ? 'Marked as Completed' : 'Marked as Uncompleted');
+        toast.success(
+          nextValue
+            ? 'Marked as Completed (auto-deletes in 30 days)'
+            : 'Marked as Uncompleted (kept up to 60 days from capture)'
+        );
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('winsor:admin-refresh-stats'));
         }
@@ -314,6 +373,19 @@ export default function AdminCheckoutLeadsPage() {
               </svg>
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
+          </div>
+
+          {/* ── Auto-Retention Policy Notice ── */}
+          <div className="bg-white/90 backdrop-blur-sm border border-[#8B6914]/25 rounded-2xl px-4 py-3 shadow-sm flex items-start sm:items-center gap-3 text-xs text-[#1a1209]/75">
+            <svg className="w-4 h-4 text-[#8B6914] shrink-0 mt-0.5 sm:mt-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <p className="leading-relaxed">
+              <strong className="text-[#1a1209] font-semibold">Auto-Cleanup Policy:</strong>{' '}
+              Completed leads are automatically deleted <strong className="text-emerald-800">30 days</strong> after being marked completed.
+              Uncompleted leads are kept for <strong className="text-amber-800">60 days (2 months)</strong> from capture before automatic deletion.
+              Confirmed orders in <strong>Orders</strong> are never affected.
+            </p>
           </div>
 
           {/* ── Metric Cards ── */}
@@ -417,6 +489,7 @@ export default function AdminCheckoutLeadsPage() {
                 const waUrl = phoneDisplay ? buildWhatsAppUrl(phoneDisplay) : null;
                 const addressParts = [c.address, c.city, c.postalCode, c.country].filter(Boolean);
                 const isToggling = togglingId === lead._id;
+                const retention = getRetentionMeta(lead);
 
                 return (
                   <div
@@ -631,18 +704,29 @@ export default function AdminCheckoutLeadsPage() {
                         )}
                       </div>
 
-                      {lead.isCompleted && lead.completedAt && (
-                        <span className="text-emerald-700 font-semibold">
-                          Completed{lead.completedBy ? ` by ${lead.completedBy}` : ''} on{' '}
-                          {new Date(lead.completedAt).toLocaleString('en-GB', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {lead.isCompleted && lead.completedAt && (
+                          <span className="text-emerald-700 font-semibold">
+                            Completed{lead.completedBy ? ` by ${lead.completedBy}` : ''} on{' '}
+                            {new Date(lead.completedAt).toLocaleString('en-GB', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-semibold border ${
+                            retention.isExpiringSoon
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-[#faf7f0] text-[#1a1209]/70 border-[#8B6914]/20'
+                          }`}
+                        >
+                          Auto-deletes: {retention.dateLabel} ({retention.daysLeft === 0 ? 'today' : `${retention.daysLeft}d left`})
                         </span>
-                      )}
+                      </div>
                     </div>
                   </div>
                 );

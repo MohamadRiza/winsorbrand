@@ -50,6 +50,7 @@ export interface ICheckoutLead extends Document {
   isCompleted: boolean;
   completedAt: Date | null;
   completedBy: string | null;
+  expiresAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -138,12 +139,19 @@ const CheckoutLeadSchema = new Schema<ICheckoutLead>(
       type: String,
       default: null,
     },
+    expiresAt: {
+      type: Date,
+      default: () => new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+    },
   },
   { timestamps: true }
 );
 
 CheckoutLeadSchema.index({ isCompleted: 1, updatedAt: -1 });
+CheckoutLeadSchema.index({ isCompleted: 1, completedAt: 1 });
+CheckoutLeadSchema.index({ isCompleted: 1, createdAt: 1 });
 CheckoutLeadSchema.index({ updatedAt: -1 });
+CheckoutLeadSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export default mongoose.models.CheckoutLead ||
   mongoose.model<ICheckoutLead>('CheckoutLead', CheckoutLeadSchema);

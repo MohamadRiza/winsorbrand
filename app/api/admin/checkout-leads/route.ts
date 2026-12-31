@@ -4,6 +4,12 @@ import { connectDB } from '@/lib/db';
 import CheckoutLead from '@/lib/models/CheckoutLead';
 import Order from '@/lib/models/Order';
 import { verifyPermissions } from '@/lib/authHelper';
+import {
+  COMPLETED_LEAD_RETENTION_DAYS,
+  UNCOMPLETED_LEAD_RETENTION_DAYS,
+  computeCheckoutLeadExpiresAt,
+  runCheckoutLeadRetentionCleanup,
+} from '@/lib/checkoutLeadRetention';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +22,9 @@ export async function GET(req: NextRequest) {
     }
 
     await connectDB();
+
+    // Enforce retention policy before listing so expired leads are never returned
+    const cleanup = await runCheckoutLeadRetentionCleanup({ force: true });
 
     const leads = await CheckoutLead.find({})
       .sort({ updatedAt: -1 })
@@ -56,8 +65,13 @@ export async function GET(req: NextRequest) {
         linkedOrder?.paymentStatus === 'paid' ||
         (linkedOrder?.paymentMethod === 'bank_transfer' && linkedOrder?.status !== 'cancelled');
 
+      const resolvedExpiresAt = lead.expiresAt
+        ? new Date(lead.expiresAt)
+        : computeCheckoutLeadExpiresAt(lead);
+
       return {
         ...lead,
+        expiresAt: resolvedExpiresAt.toISOString(),
         linkedOrder,
         isPurchased: !!isPurchased,
       };
@@ -74,6 +88,11 @@ export async function GET(req: NextRequest) {
         success: true,
         data: enriched,
         stats: { total, uncompleted, completed, abandoned, purchased },
+        retentionPolicy: {
+          completedDays: COMPLETED_LEAD_RETENTION_DAYS,
+          uncompletedDays: UNCOMPLETED_LEAD_RETENTION_DAYS,
+        },
+        purgedCount: cleanup.deletedCount,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );
@@ -107,13 +126,34 @@ export async function PATCH(req: NextRequest) {
 
     await connectDB();
 
+    const existing = await CheckoutLead.findById(leadId)
+      .select('_id createdAt updatedAt isCompleted completedAt')
+      .lean() as any;
+
+    if (!existing) {
+      return NextResponse.json({ success: false, error: 'Checkout lead not found' }, { status: 404 });
+    }
+
+    const now = new Date();
+    const nextCompletedAt = isCompleted ? now : null;
+    const nextExpiresAt = computeCheckoutLeadExpiresAt(
+      {
+        isCompleted,
+        completedAt: nextCompletedAt,
+        createdAt: existing.createdAt,
+        updatedAt: now,
+      },
+      now
+    );
+
     const updated = await CheckoutLead.findByIdAndUpdate(
       leadId,
       {
         $set: {
           isCompleted,
-          completedAt: isCompleted ? new Date() : null,
+          completedAt: nextCompletedAt,
           completedBy: isCompleted ? (auth.payload?.username || 'admin') : null,
+          expiresAt: nextExpiresAt,
         },
       },
       { new: true }

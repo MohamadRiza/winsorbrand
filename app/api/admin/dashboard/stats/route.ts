@@ -9,6 +9,7 @@ import ContactMessage from '@/lib/models/ContactMessage';
 import Customer from '@/lib/models/Customer';
 import PendingApproval from '@/lib/models/PendingApproval';
 import CheckoutLead from '@/lib/models/CheckoutLead';
+import { runCheckoutLeadRetentionCleanup } from '@/lib/checkoutLeadRetention';
 import { verifyAccessToken } from '@/lib/jwt';
 import {
   PLACED_ORDER_DB_FILTER,
@@ -40,6 +41,8 @@ export async function GET(req: NextRequest) {
     // Reconcile pending online gateway checkouts asynchronously in the background
     // (single-flight, 30s cooldown) so admin pages never block waiting on external gateways
     scheduleBackgroundGatewayReconciliation();
+    // Enforce checkout-lead auto-retention asynchronously (10m cooldown) so badges stay accurate
+    void runCheckoutLeadRetentionCleanup({ minIntervalMs: 10 * 60 * 1000 });
 
     // Load Inventory settings for dynamic thresholds
     let settings = await InventorySettings.findOne().lean() as any;
