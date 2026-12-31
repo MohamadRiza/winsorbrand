@@ -8,6 +8,7 @@ import { useCart } from '@/app/context/CartContext';
 import { showWishlistToast } from '@/components/WinsorToaster';
 import NewsletterCard from '@/components/NewsletterCard';
 import ProductCardSkeletonGrid from '@/components/ProductCardSkeletonGrid';
+import CardPaymentBadges from '@/components/CardPaymentBadges';
 import { IProduct, IGiftCategory, CollectionSection } from '@/types';
 import { trackSearch } from '@/lib/metaPixel';
 
@@ -2415,34 +2416,37 @@ export default function CollectionsPage() {
                           </div>
                         )}
 
-                        <div className="watch-card-footer">
-                          <span className="watch-card-price">{convertPrice(product.price)}</span>
-                          <div className="watch-card-actions">
-                            <button
-                              onClick={() => product._id && toggleWishlist(product._id)}
-                              className={`card-action-btn ${isFav ? 'active' : ''}`}
-                              aria-label="Toggle Wishlist"
-                            >
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill={isFav ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8">
-                                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                              </svg>
-                            </button>
-                            {!isSoldOut && (
+                        <div className="wn-card-bottom-group">
+                          <div className="watch-card-footer">
+                            <span className="watch-card-price">{convertPrice(product.price)}</span>
+                            <div className="watch-card-actions">
                               <button
-                                onClick={() => {
-                                  product._id && addToCart(product._id, 1, undefined, product);
-                                }}
-                                className="card-action-btn highlight"
-                                aria-label="Add to cart"
+                                onClick={() => product._id && toggleWishlist(product._id)}
+                                className={`card-action-btn ${isFav ? 'active' : ''}`}
+                                aria-label="Toggle Wishlist"
                               >
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                                  <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
-                                  <line x1="3" y1="6" x2="21" y2="6" />
-                                  <path d="M16 10a4 4 0 0 1-8 0" />
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill={isFav ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8">
+                                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
                                 </svg>
                               </button>
-                            )}
+                              {!isSoldOut && (
+                                <button
+                                  onClick={() => {
+                                    product._id && addToCart(product._id, 1, undefined, product);
+                                  }}
+                                  className="card-action-btn highlight"
+                                  aria-label="Add to cart"
+                                >
+                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                                    <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+                                    <line x1="3" y1="6" x2="21" y2="6" />
+                                    <path d="M16 10a4 4 0 0 1-8 0" />
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
                           </div>
+                          <CardPaymentBadges />
                         </div>
                       </div>
                       </div>
