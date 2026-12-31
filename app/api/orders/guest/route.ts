@@ -5,6 +5,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import { getClientIp } from '@/lib/clientIp';
 import { validateAndConsumeCouponForOrder } from '@/lib/couponHelper';
+import { sendTikTokOrderEvent } from '@/lib/tiktokEventsApi';
 import {
   OrderValidationError,
   resolveOrderItemsFromDb,
@@ -184,6 +185,12 @@ export async function POST(req: NextRequest) {
       checkoutSource: checkoutSource === 'guest_cart' ? 'guest_cart' : 'guest_buy_now',
       inventoryCommitted: false,
       couponCommitted: true,
+    });
+
+    // Non-blocking server-side TikTok Events API PlaceAnOrder (deduplicates via place_order_<orderRef>)
+    void sendTikTokOrderEvent('PlaceAnOrder', newOrder, {
+      paymentMethod: 'bank_transfer',
+      req,
     });
 
     return NextResponse.json({

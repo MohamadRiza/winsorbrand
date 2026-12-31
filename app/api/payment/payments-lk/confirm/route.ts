@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
     const payStatus = checkout.payment?.status || 'unknown';
 
     if (payStatus === 'succeeded') {
-      const result = await finalizePaidOrderFromCheckout({ order, checkout });
+      const result = await finalizePaidOrderFromCheckout({ order, checkout, req });
       if (!result.ok) {
         return NextResponse.json(
           { success: false, error: result.reason },

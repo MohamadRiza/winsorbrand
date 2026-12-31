@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
     // 2. Query Koko orderView API authoritatively
     let syncResult: { confirmed: boolean; gatewayStatus: string; message: string; order: any } | null = null;
     try {
-      syncResult = await verifyAndSyncKokoOrder(order.toObject());
+      syncResult = await verifyAndSyncKokoOrder(order.toObject(), req);
     } catch (viewErr) {
       console.warn('[Koko Confirm] orderView live query failed:', (viewErr as Error)?.message);
     }

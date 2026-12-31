@@ -177,10 +177,16 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
         lkrRates['LKR'] = 1; // base
 
         setRates(lkrRates);
+        if (typeof window !== 'undefined' && typeof lkrRates.USD === 'number' && lkrRates.USD > 0) {
+          window.__winsorLkrToUsdRate = lkrRates.USD;
+        }
         setLastUpdated(new Date());
       } catch {
         // Fallback approximate rates if API fails
         setRates({ LKR: 1, USD: 0.0033, GBP: 0.0026, EUR: 0.003, AED: 0.012 });
+        if (typeof window !== 'undefined' && !window.__winsorLkrToUsdRate) {
+          window.__winsorLkrToUsdRate = 0.0033;
+        }
       } finally {
         setLoading(false);
       }

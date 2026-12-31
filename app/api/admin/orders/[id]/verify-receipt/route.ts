@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import { verifyPermissions } from '@/lib/authHelper';
 import { decrementStockForOrderItems, enrichOrdersForAdmin } from '@/lib/orderFulfillment';
+import { sendTikTokOrderEvent } from '@/lib/tiktokEventsApi';
 import { IOrderItem } from '@/types';
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -101,6 +102,10 @@ export async function PATCH(
         order.status = 'processing';
       }
       await order.save();
+
+      // Non-blocking server-side TikTok Events API Purchase once admin confirms payment receipt
+      // (Intentionally omit admin req so only the customer's hashed email/phone/external_id are sent)
+      void sendTikTokOrderEvent('Purchase', order, { paymentMethod: 'bank_transfer' });
     }
 
     const [enriched] = await enrichOrdersForAdmin([order.toObject()]);

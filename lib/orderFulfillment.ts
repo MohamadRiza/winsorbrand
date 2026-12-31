@@ -2,6 +2,7 @@ import { connectDB } from '@/lib/db';
 import Order, { IOrderDocument } from '@/lib/models/Order';
 import Product from '@/lib/models/Product';
 import Cart from '@/lib/models/Cart';
+import { sendTikTokOrderEvent } from '@/lib/tiktokEventsApi';
 import Customer from '@/lib/models/Customer';
 import { consumeVerifiedCouponCode } from '@/lib/couponHelper';
 import {
@@ -302,6 +303,7 @@ export async function finalizePaidOrderFromCheckout(params: {
   order: IOrderDocument;
   checkout: PaymentsLkCheckout;
   eventId?: string | null;
+  req?: Request | null;
 }): Promise<{
   ok: true;
   alreadyPaid: boolean;
@@ -400,6 +402,14 @@ export async function finalizePaidOrderFromCheckout(params: {
     }
   }
 
+  // 5. Fire non-blocking server-side TikTok Events API Purchase ONCE when order transitions to paid
+  if (!alreadyPaid) {
+    void sendTikTokOrderEvent('Purchase', activeOrder, {
+      paymentMethod: 'payments_lk',
+      req: params.req || null,
+    });
+  }
+
   return {
     ok: true,
     alreadyPaid,
@@ -429,6 +439,7 @@ export async function finalizePaidKokoOrder(params: {
   kokoOrderId: string;
   trnId: string;
   mode?: KokoMode;
+  req?: Request | null;
 }): Promise<{
   ok: true;
   alreadyPaid: boolean;
@@ -516,6 +527,14 @@ export async function finalizePaidKokoOrder(params: {
     } catch (cartErr) {
       console.warn('[OrderFulfillment] Non-fatal error clearing server cart for Koko:', cartErr);
     }
+  }
+
+  // Fire non-blocking server-side TikTok Events API Purchase ONCE when Koko order transitions to paid
+  if (!alreadyPaid) {
+    void sendTikTokOrderEvent('Purchase', activeOrder, {
+      paymentMethod: 'koko',
+      req: params.req || null,
+    });
   }
 
   return {
@@ -785,7 +804,10 @@ export async function verifyAndSyncPaymentsLkOrder(orderDoc: any): Promise<{
  * Query Koko `orderView` live to confirm whether payment succeeded for a Koko BNPL order,
  * atomically fulfilling or updating DB status accordingly.
  */
-export async function verifyAndSyncKokoOrder(orderDoc: any): Promise<{
+export async function verifyAndSyncKokoOrder(
+  orderDoc: any,
+  req?: Request | null
+): Promise<{
   confirmed: boolean;
   gatewayStatus: string;
   message: string;
@@ -839,6 +861,7 @@ export async function verifyAndSyncKokoOrder(orderDoc: any): Promise<{
       kokoOrderId: view.orderId,
       trnId: view.trnId || `koko_${view.orderId}`,
       mode: view.mode,
+      req: req || null,
     });
 
     if (fulfillment.ok) {

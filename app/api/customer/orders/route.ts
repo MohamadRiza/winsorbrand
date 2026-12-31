@@ -7,6 +7,7 @@ import Order from '@/lib/models/Order';
 import Product from '@/lib/models/Product';
 import Customer from '@/lib/models/Customer';
 import { validateAndConsumeCouponForOrder } from '@/lib/couponHelper';
+import { sendTikTokOrderEvent } from '@/lib/tiktokEventsApi';
 import {
   isPlacedOrder,
   OrderValidationError,
@@ -234,6 +235,12 @@ export async function POST(req: NextRequest) {
       checkoutSource: checkoutSource === 'buy_now' ? 'buy_now' : 'cart',
       inventoryCommitted: false,
       couponCommitted: true,
+    });
+
+    // Non-blocking server-side TikTok Events API PlaceAnOrder (deduplicates via place_order_<orderRef>)
+    void sendTikTokOrderEvent('PlaceAnOrder', newOrder, {
+      paymentMethod: 'bank_transfer',
+      req,
     });
 
     return NextResponse.json({ success: true, data: newOrder });

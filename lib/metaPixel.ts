@@ -16,6 +16,20 @@ import {
   trackGaSubmitApplication,
   trackGaViewItem,
 } from '@/lib/googleAnalytics';
+import {
+  trackTikTokAddPaymentInfo,
+  trackTikTokAddToCart,
+  trackTikTokAddToWishlist,
+  trackTikTokCompleteRegistration,
+  trackTikTokContact,
+  trackTikTokInitiateCheckout,
+  trackTikTokLead,
+  trackTikTokPlaceAnOrder,
+  trackTikTokPurchase,
+  trackTikTokSearch,
+  trackTikTokSubmitApplication,
+  trackTikTokViewContent,
+} from '@/lib/tiktokPixel';
 
 const INTERNAL_PORTAL_RE = /^\/(admin|staff)(\/|$)/;
 const DEFAULT_CURRENCY = 'LKR';
@@ -145,7 +159,8 @@ export function trackViewContent(item: MetaPixelLineItem): boolean {
     variant: item.variant,
   });
   const gaSent = trackGaViewItem(item);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokViewContent(item);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackAddToCart(item: MetaPixelLineItem): boolean {
@@ -165,7 +180,8 @@ export function trackAddToCart(item: MetaPixelLineItem): boolean {
     variant: item.variant,
   });
   const gaSent = trackGaAddToCart(item);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokAddToCart(item);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackAddToWishlist(item: MetaPixelLineItem): boolean {
@@ -180,7 +196,8 @@ export function trackAddToWishlist(item: MetaPixelLineItem): boolean {
     currency: price !== undefined ? DEFAULT_CURRENCY : undefined,
   });
   const gaSent = trackGaAddToWishlist(item);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokAddToWishlist(item);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackBuyNowClick(
@@ -222,7 +239,8 @@ export function trackInitiateCheckout(params: {
     coupon_code: params.couponCode || undefined,
   });
   const gaSent = trackGaBeginCheckout(params);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokInitiateCheckout(params);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackCheckoutAuthChoice(params: {
@@ -260,7 +278,8 @@ export function trackAddPaymentInfo(params: {
     coupon_code: params.couponCode || undefined,
   });
   const gaSent = trackGaAddPaymentInfo(params);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokAddPaymentInfo(params);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackPurchase(params: {
@@ -275,9 +294,17 @@ export function trackPurchase(params: {
   if (!ref) return false;
 
   const gaSent = trackGaPurchase(params);
+  // For bank transfers, payment isn't confirmed until admin verifies the receipt:
+  // fire PlaceAnOrder now (deduped with server via place_order_<ref>); admin receipt
+  // approval later fires server-side Purchase (purchase_<ref>). Card/Koko are already
+  // paid when trackPurchase runs on /checkout/result, so fire Purchase immediately.
+  const ttSent =
+    params.paymentMethod === 'bank_transfer'
+      ? trackTikTokPlaceAnOrder(params)
+      : trackTikTokPurchase(params);
 
   const storageKey = `winsor_meta_purchase_${ref}`;
-  if (trackedPurchaseRefs.has(ref)) return gaSent;
+  if (trackedPurchaseRefs.has(ref)) return gaSent || ttSent;
 
   if (typeof window !== 'undefined') {
     try {
@@ -286,7 +313,7 @@ export function trackPurchase(params: {
         window.localStorage.getItem(storageKey) === '1'
       ) {
         trackedPurchaseRefs.add(ref);
-        return gaSent;
+        return gaSent || ttSent;
       }
     } catch {
       // Storage may be unavailable in strict privacy modes
@@ -318,7 +345,7 @@ export function trackPurchase(params: {
     }
   }
 
-  return metaSent || gaSent;
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackSearch(searchString: string, resultsCount?: number): boolean {
@@ -330,7 +357,8 @@ export function trackSearch(searchString: string, resultsCount?: number): boolea
     results_count: resultsCount,
   });
   const gaSent = trackGaSearch(query, resultsCount);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokSearch(query);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackContact(params: {
@@ -348,7 +376,8 @@ export function trackContact(params: {
     currency: params.price !== undefined ? DEFAULT_CURRENCY : undefined,
   });
   const gaSent = trackGaContact(params);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokContact(params);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackLead(contentName = 'VIP Newsletter'): boolean {
@@ -356,7 +385,8 @@ export function trackLead(contentName = 'VIP Newsletter'): boolean {
     content_name: contentName,
   });
   const gaSent = trackGaLead(contentName);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokLead(contentName);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackSubmitApplication(jobTitle: string, vacancyId?: string): boolean {
@@ -365,7 +395,8 @@ export function trackSubmitApplication(jobTitle: string, vacancyId?: string): bo
     vacancy_id: vacancyId,
   });
   const gaSent = trackGaSubmitApplication(jobTitle, vacancyId);
-  return metaSent || gaSent;
+  const ttSent = trackTikTokSubmitApplication(jobTitle);
+  return metaSent || gaSent || ttSent;
 }
 
 export function trackFindLocation(params: {
@@ -387,11 +418,12 @@ export function trackCompleteRegistration(userId: string): boolean {
   if (!id || typeof window === 'undefined') return false;
 
   const gaSent = trackGaSignUp(id);
+  const ttSent = trackTikTokCompleteRegistration(id);
 
   const storageKey = `winsor_meta_reg_${id}`;
   try {
     if (window.localStorage.getItem(storageKey) === '1') {
-      return gaSent;
+      return gaSent || ttSent;
     }
   } catch {
     // Ignore storage read errors
@@ -411,5 +443,5 @@ export function trackCompleteRegistration(userId: string): boolean {
     }
   }
 
-  return metaSent || gaSent;
+  return metaSent || gaSent || ttSent;
 }

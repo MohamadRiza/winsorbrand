@@ -8,6 +8,7 @@ import { ClerkProvider } from '@clerk/nextjs';
 import WinsorToaster from '@/components/WinsorToaster';
 import MetaPixel from '@/components/MetaPixel';
 import GoogleAnalytics from '@/components/GoogleAnalytics';
+import TikTokPixel from '@/components/TikTokPixel';
 
 // Run validation in development
 if (process.env.NODE_ENV === 'development') {
@@ -17,6 +18,7 @@ if (process.env.NODE_ENV === 'development') {
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://winsorbrand.com';
 const metaPixelId = (process.env.NEXT_PUBLIC_META_PIXEL_ID || '1891893468826684').replace(/[^0-9]/g, '');
 const gaMeasurementId = (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || 'G-F2GDX19NEW').replace(/[^A-Za-z0-9-]/g, '');
+const tiktokPixelId = (process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID || 'DCR3G4JC77UB8VN21MAG').replace(/[^A-Za-z0-9]/g, '');
 
 export const viewport: Viewport = {
   themeColor: '#FFFFFF',
@@ -210,6 +212,26 @@ export default function RootLayout({
               }}
             />
           ) : null}
+          {tiktokPixelId ? (
+            <script
+              id="tiktok-pixel-base"
+              dangerouslySetInnerHTML={{
+                __html: `
+                  if (!/^\\/(admin|staff)(\\/|$)/.test(window.location.pathname)) {
+                    !function (w, d, t) {
+                      w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
+                      var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};n=document.createElement("script")
+                      ;n.type="text/javascript",n.async=!0,n.src=r+"?sdkid="+e+"&lib="+t;e=document.getElementsByTagName("script")[0];e.parentNode.insertBefore(n,e)};
+
+                      ttq.load('${tiktokPixelId}');
+                      ttq.page();
+                    }(window, document, 'ttq');
+                    window.__winsorTikTokPixelBooted = true;
+                  }
+                `,
+              }}
+            />
+          ) : null}
         </head>
         <body style={{ backgroundColor: '#FFFFFF', color: '#141414' }}>
           <CurrencyProvider>
@@ -222,6 +244,7 @@ export default function RootLayout({
           </CurrencyProvider>
           <MetaPixel />
           <GoogleAnalytics />
+          <TikTokPixel />
         </body>
       </html>
     </ClerkProvider>
